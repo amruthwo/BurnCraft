@@ -107,14 +107,15 @@ Get the latest version from [Releases](https://github.com/amruthwo/BurnCraft/rel
 | Windows | ✓ | ✓ | | .msi (x86_64), setup .exe, portable .zip |
 | FreeBSD | ✓ | ✓ | | portable .tar.gz (USB lasers not supported yet) |
 | macOS | ✓ | ✓ | | universal .dmg and zipped .app |
-| Web / PWA | wasm32 | | | static site (installable) |
+| Web / PWA | wasm32 | | | static site (installable; GRBL lasers over Web Serial in Chrome/Edge) |
 
 FreeBSD arm64 is built on an emulated machine, so it's added to each release a few hours after the other files.
 FreeBSD riscv64 and AppImages aren't available yet.
 
 **Try it in your browser:** <https://amruthwo.github.io/BurnCraft/>. You can open projects and pictures (or drop
-them on the page), and saving or exporting downloads the file. Settings are kept in the browser. It can't connect
-to a laser, use a camera or make AI outlines, so use the desktop app for real work.
+them on the page), and saving or exporting downloads the file. Settings are kept in the browser. In Chrome or Edge
+a GRBL laser can be connected over Web Serial (Laser panel → Choose port); it can't use USB lasers (K40, galvo), a
+camera or make AI outlines, so use the desktop app for those.
 
 The installers aren't code-signed. On **Windows**, SmartScreen may warn you: choose *More info → Run anyway*.
 On **macOS**, right-click the app and choose *Open* the first time.

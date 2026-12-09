@@ -1,0 +1,3 @@
+# web-sys keeps the Web Serial (and WebUSB) bindings behind this flag: `src/laser_web.rs` needs it.
+[target.wasm32-unknown-unknown]
+rustflags = ["--cfg", "web_sys_unstable_apis"]

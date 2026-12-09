@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 // builds without USB lasers (the browser, FreeBSD) leave out desktop-only features (USB lasers; in the browser
-// also serial, camera capture, AI and MCP), so code only those use would otherwise be reported as unused there
+// also camera capture, AI and MCP), so code only those use would otherwise be reported as unused there
 #![cfg_attr(not(usb_lasers), allow(dead_code, unused_imports, unused_mut))]
 
 mod actions;
@@ -28,6 +28,8 @@ mod imaging;
 mod join;
 mod k40;
 mod laser;
+#[cfg(target_arch = "wasm32")]
+mod laser_web;
 mod lbrn;
 mod mcp;
 mod nest;
@@ -455,6 +457,8 @@ impl eframe::App for Root {
                 self.app.open_path(p, 0.0);
             }
             self.app.ports = laser::Laser::ports();
+            #[cfg(target_arch = "wasm32")]
+            laser_web::set_context(&ctx);
             // ask GitHub for a newer version (Settings → About BurnCraft can switch this off)
             #[cfg(not(target_arch = "wasm32"))]
             if self.app.settings.check_updates && self.app.screenshot.is_none() {
