@@ -849,16 +849,13 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
         // ruler numbers at round steps of the chosen units (1, 2, 5, 10… mm or inches)
         let f = app.settings.units.factor();
         let step_u = nice_step(80.0 / zoom * f);
-        let label = |k: usize| fmt_num(((k as f64 * step_u) * 1e6).round() / 1e6);
-        let mut k = 0;
-        while k as f64 * step_u / f <= dev.width + 1e-6 {
-            painter.text(tf.s(p2(k as f64 * step_u / f, 0.0)) + vec2(2.0, 3.0), Align2::LEFT_TOP, label(k), FontId::proportional(10.0), col.weak);
-            k += 1;
+        let step = step_u / f;
+        let show = |m: f64| fmt_num(((m * f) * 1e6).round() / 1e6);
+        for (x, m) in ruler_ticks(dev.width, dev.origin[0], step) {
+            painter.text(tf.s(p2(x, 0.0)) + vec2(2.0, 3.0), Align2::LEFT_TOP, show(m), FontId::proportional(10.0), col.weak);
         }
-        let mut k = 1;
-        while k as f64 * step_u / f <= dev.height + 1e-6 {
-            painter.text(tf.s(p2(0.0, k as f64 * step_u / f)) + vec2(-4.0, 0.0), Align2::RIGHT_CENTER, label(k), FontId::proportional(10.0), col.weak);
-            k += 1;
+        for (y, m) in ruler_ticks(dev.height, dev.origin[1], step) {
+            painter.text(tf.s(p2(0.0, y)) + vec2(-4.0, 0.0), Align2::RIGHT_CENTER, show(m), FontId::proportional(10.0), col.weak);
         }
     }
     // the camera's picture of the bed, warped into place with the 4-point alignment
@@ -905,10 +902,16 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
         painter.text(tf.s(p2(dev.width, y0 + half)) + vec2(-4.0, -4.0), Align2::RIGHT_BOTTOM, format!("rotary: one turn, {} {}", fmt_num(app.settings.units.round(r.circumference())), app.settings.units.suffix()), FontId::proportional(11.0), band);
         painter.line_segment([tf.s(p2(0.0, y0)), tf.s(p2(dev.width, y0))], Stroke::new(1.0, band.gamma_multiply(0.5)));
     }
-    let o = tf.s(p2(0.0, 0.0));
-    painter.circle_filled(o, 4.0, ACCENT);
+    let zero = crate::gcode::origin_on_bed(dev.width, dev.height, dev.origin);
+    let o = tf.s(zero);
+    painter.circle_filled(o, 4.5, ACCENT);
     painter.line_segment([o, o + vec2(22.0, 0.0)], Stroke::new(2.0, Color32::from_rgb(230, 80, 80)));
     painter.line_segment([o, o - vec2(0.0, 22.0)], Stroke::new(2.0, Color32::from_rgb(90, 200, 90)));
+    let hovering = hover.is_some_and(|h| h.distance(o) < 14.0);
+    if hovering {
+        let tip = format!("Machine zero ({}) — Settings → Laser → Origin. G-code, Ruida and K40 jobs are sent with (0, 0) here.", crate::gcode::origin_name(dev.origin));
+        painter.text(o + vec2(16.0, 16.0), Align2::LEFT_TOP, tip, FontId::proportional(11.0), col.text);
+    }
 
     // bitmaps first (they sit under vectors, like LightBurn)
     let shapes_snapshot: Vec<(usize, Shape)> = app.doc.shapes.iter().enumerate().filter(|(_, s)| s.is_bitmap()).map(|(i, s)| (i, s.clone())).collect();
@@ -1503,6 +1506,33 @@ fn inside(poly: &[P2], p: P2) -> bool {
 }
 
 #[allow(clippy::too_many_arguments)]
+/// Ruler marks in machine coordinates. `axis` is 0 at the low end, 2 at the high end, 1 at the centre.
+fn ruler_ticks(span: f64, axis: u8, step: f64) -> Vec<(f64, f64)> {
+    if !step.is_finite() || step <= 1e-9 || !span.is_finite() {
+        return Vec::new();
+    }
+    let ax = if axis == 1 { 1 } else if axis == 2 { 2 } else { 0 };
+    let (lo, hi) = if ax == 1 { (-span / 2.0, span / 2.0) } else { (0.0, span) };
+    let mut m = (lo / step).ceil() * step;
+    let mut out = Vec::new();
+    let mut n = 0;
+    while m <= hi + 1e-6 && n < 400 {
+        if m.abs() > 1e-6 {
+            let bed = match ax {
+                2 => span - m,
+                1 => m + span / 2.0,
+                _ => m,
+            };
+            if (-1e-6..=span + 1e-6).contains(&bed) {
+                out.push((bed, m));
+            }
+        }
+        m += step;
+        n += 1;
+    }
+    out
+}
+
 fn start_drag(app: &mut App, press: Pos2, pw: P2, psnap: P2, sel_rect: Option<Rect>, sel_box: BBox, zoom: f64, mods: egui::Modifiers) {
     match app.tool {
         Tool::Select => {

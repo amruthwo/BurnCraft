@@ -47,8 +47,15 @@ pub fn swizzle(data: &[u8]) -> Vec<u8> {
 pub fn job_bytes(job: &Job, dev: &Device) -> Vec<u8> {
     let um = |v: f64| (v * 1000.0).round() as i64;
     let xy = |out: &mut Vec<u8>, x: f64, y: f64| {
-        long(out, um(x));
-        long(out, um(dev.height - y));
+        // front-left keeps Ruida's own Y, counted down from the back. Any other zero is already that point.
+        // Rotary Y is travel around the object, so it keeps the controller's own axes.
+        let p = if crate::gcode::valid_origin(dev.origin) == [0, 0] || dev.rotary.enabled {
+            crate::geom::p2(x, dev.height - y)
+        } else {
+            crate::gcode::machine_point(crate::geom::p2(x, y), dev.width, dev.height, dev.origin)
+        };
+        long(out, um(p.x));
+        long(out, um(p.y));
     };
     let mut out = Vec::new();
     out.extend([0xCA, 0x01, 0x00]);

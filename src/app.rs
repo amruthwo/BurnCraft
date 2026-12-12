@@ -1290,8 +1290,12 @@ impl App {
     /// laser that wasn't homed) the edges can't be checked: BurnCraft checks the job is no bigger than the
     /// work area, and says so.
     fn send_placed(&mut self, lines: Vec<String>, job: &gcode::Job, place: &gcode::Placement, now: f64) -> bool {
+        // Current position is already in the head's coordinates. Absolute and user origin are bed coordinates,
+        // rewritten so the machine's chosen corner (or the centre) is (0, 0). Jog never comes through here.
+        // A rotary job's Y is travel around the object, not a bed position, so it is not remapped.
+        let to_machine = !place.relative && place.return_to.is_none() && !self.rotary_on();
         if place.bed.is_some() {
-            return self.send_gcode(lines, now);
+            return self.send_gcode_inner(lines, now, to_machine);
         }
         let mut b = BBox::EMPTY;
         for m in &job.moves {
@@ -1305,13 +1309,18 @@ impl App {
             return false;
         }
         self.toast("The laser wasn't homed, so BurnCraft can't check that this stays on the bed (only that it's no bigger than the bed). Frame it first.", now);
+        let lines = if to_machine { gcode::machine_lines(&lines, &self.settings.device) } else { lines };
         self.laser.send(Cmd::Send(lines));
         true
     }
 
     /// Send G-code lines to the connected laser, unless a move would leave the work area (then say so and
-    /// send nothing). Every G-code move BurnCraft sends (Frame, Start, jog) goes through here.
+    /// send nothing). Jog and typed console moves go through here and keep their own coordinates.
     pub fn send_gcode(&mut self, lines: Vec<String>, now: f64) -> bool {
+        self.send_gcode_inner(lines, now, false)
+    }
+
+    fn send_gcode_inner(&mut self, lines: Vec<String>, now: f64, to_machine: bool) -> bool {
         let d = &self.settings.device;
         let check_y = !(self.rotary_on() && d.rotary.axis == crate::rotary::RotaryAxis::Y);
         // after "Set origin here" the job's 0,0 isn't the bed's: check against the real bed
@@ -1324,6 +1333,8 @@ impl App {
         let d = &self.settings.device;
         match gcode::check_moves_from(&lines, d.width, d.height, check_y, pos, o) {
             Ok(()) => {
+                // the check uses the drawing's coordinates (a centre origin goes negative and would fail it)
+                let lines = if to_machine { gcode::machine_lines(&lines, &self.settings.device) } else { lines };
                 self.laser.send(Cmd::Send(lines));
                 true
             }
@@ -1702,7 +1713,8 @@ impl App {
                 } else if ruida {
                     ("Ruida job", &["rd"], name.replace(".gcode", ".rd"), crate::ruida::rd_file(&job, &self.settings.device))
                 } else {
-                    ("G-code", &["gcode", "gc", "nc"], name, job.gcode.clone().into_bytes())
+                    let text = if self.rotary_on() { job.gcode.clone() } else { gcode::machine_gcode(&job.gcode, &self.settings.device) };
+                    ("G-code", &["gcode", "gc", "nc"], name, text.into_bytes())
                 };
                 match self.save_file(label, exts, &name, &bytes) {
                     Ok(_) => self.toast(format!("G-code saved — about {}", fmt_time(job.seconds)), now),

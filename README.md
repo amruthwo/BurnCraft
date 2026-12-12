@@ -16,6 +16,12 @@ CAD sketching, that opens LightBurn projects. Runs on Linux, Windows, macOS and 
 > If you need stable, mature software for your laser, and can afford it, I recommend
 > [LightBurn](https://lightburnsoftware.com/). It's excellent.
 
+## Origin
+
+Settings → Laser → **Origin** chooses which point of the bed the machine calls (0, 0): any corner, or the centre. The cross moves there. Rulers, the cursor and the X / Y boxes in Properties count from it, and Frame, Start and saved jobs for G-code, Ruida and K40 are sent with zero at that point. The drawing stays where it is. Front-left is the usual GRBL corner and leaves the output unchanged. The choice is saved with the machine, not with the project.
+
+**Set origin here** under the jog buttons is separate: a temporary G92 offset, so a connected GRBL laser treats the head's current position as zero.
+
 ## About this project
 
 I'm not a software developer. BurnCraft was built mostly by AI (Claude, through

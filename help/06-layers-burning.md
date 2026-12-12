@@ -74,6 +74,7 @@ Layers burn in the order of the Layers list, top first: drag a layer by its dott
 ## Running a job
 
 - **G-code lasers**: choose the port and speed in the Laser panel and press **Connect**. **Frame** traces the job outline, **Start** burns, **Pause** and **Stop** control it. The Laser panel shows elapsed and remaining time.
+- **Origin** (Settings → Laser) is which corner, or the centre, the machine calls (0, 0). The cross moves there. Frame, Start and a saved G-code, Ruida or K40 job are sent with zero at that point. **Set origin here** (the button under the jog pad) is a temporary `G92` offset: jobs then start from where the head is.
 - **Start from** (Laser panel, G-code lasers) sets where the job goes:
   - **Absolute coordinates**: where it sits on the bed in BurnCraft (the default).
   - **User origin**: the job's anchor point goes to a point you save. Type it, or press **Here** to use the head's position (connect and home first).

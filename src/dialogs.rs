@@ -379,6 +379,7 @@ fn settings(ctx: &Context, app: &mut App) {
             }
         });
         let d = &mut app.settings.device;
+        let mut origin_changed = false;
         egui::Grid::new("s2").num_columns(2).spacing(vec2(12.0, 8.0)).show(ui, |ui| {
             ui.label("Name");
             save |= ui.text_edit_singleline(&mut d.name).changed();
@@ -430,6 +431,9 @@ fn settings(ctx: &Context, app: &mut App) {
                 crate::gcode::Family::Galvo => "Send over USB. Not yet tested on a real machine: start at low power.",
             };
             ui.label(RichText::new(note).size(11.0).weak());
+            ui.end_row();
+            ui.label("Origin").on_hover_text("Which point of the bed the machine calls (0, 0). The cross moves there. Frame, Start and saved jobs for G-code, Ruida and K40 are sent with zero at that point. A galvo still marks the lens field. The drawing stays where it is.");
+            origin_changed |= origin_dots(ui, &mut d.origin);
             ui.end_row();
             if d.controller == crate::gcode::Controller::EzCad2 {
                 let g = &mut d.galvo;
@@ -556,6 +560,10 @@ fn settings(ctx: &Context, app: &mut App) {
             save |= ui.add_enabled(d.controller.has_dynamic(), egui::Checkbox::new(&mut d.dynamic_power, "Dynamic (M4) — lower power in corners")).changed();
             ui.end_row();
         });
+        if origin_changed {
+            save = true;
+            app.job = None;
+        }
         ui.separator();
         ui.label(RichText::new("Cut optimization").strong()).on_hover_text("The order the laser cuts shapes on the same layer (LightBurn's defaults)");
         let o = &mut app.settings.device.opt;
@@ -585,6 +593,40 @@ fn settings(ctx: &Context, app: &mut App) {
         app.win_settings = false;
         app.tour = Some(0);
     }
+}
+
+fn origin_dot(ui: &mut egui::Ui, origin: &mut [u8; 2], spot: [u8; 2], tip: &str) -> bool {
+    let on = crate::gcode::valid_origin(*origin) == spot;
+    let clicked = ui.add(egui::Button::new(if on { "●" } else { "○" }).min_size(egui::vec2(28.0, 28.0))).on_hover_text(tip).clicked();
+    if clicked && !on {
+        *origin = spot;
+        true
+    } else {
+        false
+    }
+}
+
+/// Four corners and the centre. Returns whether the machine zero changed.
+fn origin_dots(ui: &mut egui::Ui, origin: &mut [u8; 2]) -> bool {
+    let mut changed = false;
+    ui.vertical(|ui| {
+        egui::Grid::new("origin_dots").spacing(egui::vec2(4.0, 4.0)).show(ui, |ui| {
+            changed |= origin_dot(ui, origin, [0, 2], "Rear left");
+            ui.label("");
+            changed |= origin_dot(ui, origin, [2, 2], "Rear right");
+            ui.end_row();
+            ui.label("");
+            changed |= origin_dot(ui, origin, [1, 1], "Centre");
+            ui.label("");
+            ui.end_row();
+            changed |= origin_dot(ui, origin, [0, 0], "Front left");
+            ui.label("");
+            changed |= origin_dot(ui, origin, [2, 0], "Front right");
+            ui.end_row();
+        });
+        ui.label(RichText::new(format!("{} — (0, 0) for the machine", crate::gcode::origin_name(*origin))).size(11.0));
+    });
+    changed
 }
 
 fn trace(ctx: &Context, app: &mut App) {
