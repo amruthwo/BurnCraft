@@ -1030,6 +1030,7 @@ mod tests {
         });
         assert_eq!(firsts, vec![3, 7, 0]);
     }
+
     #[test]
     fn rect_path_is_closed() {
         let pd = rect_path(10.0, 6.0, 2.0);

@@ -424,8 +424,10 @@ fn properties(ui: &mut Ui, app: &mut App) {
     let [ax, ay] = app.settings.anchor;
     let anchor_of = |b: &BBox| p2(b.min.x + b.width() * ax as f64 / 2.0, b.min.y + b.height() * ay as f64 / 2.0);
     let ap = anchor_of(&bb);
-    let mut cx = ap.x * f;
-    let mut cy = ap.y * f;
+    let dev = &app.settings.device;
+    let local = crate::gcode::machine_point(ap, dev.width, dev.height, dev.origin);
+    let mut cx = local.x * f;
+    let mut cy = local.y * f;
     let mut w = bb.width() * f;
     let mut h = bb.height() * f;
     let (ocx, ocy, ow, oh) = (cx, cy, w, h);
@@ -526,7 +528,12 @@ fn properties(ui: &mut Ui, app: &mut App) {
         }
         if moved {
             let now_at = anchor_of(&app.selection_box());
-            crate::ops::transform_selection(&mut app.doc, &sel, Xform::translate(cx / f - now_at.x, cy / f - now_at.y));
+            let (bed_w, bed_h, org) = {
+                let d = &app.settings.device;
+                (d.width, d.height, d.origin)
+            };
+            let bed = crate::gcode::bed_point(p2(cx / f, cy / f), bed_w, bed_h, org);
+            crate::ops::transform_selection(&mut app.doc, &sel, Xform::translate(bed.x - now_at.x, bed.y - now_at.y));
         }
         app.touch();
     }
@@ -1077,7 +1084,7 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
         }
     });
     ui.horizontal(|ui| {
-        if ui.button("Set origin here").on_hover_text("G92 X0 Y0: jobs start from where the head is now. BurnCraft still keeps them on the bed if the laser was homed first.").clicked() {
+        if ui.button("Set origin here").on_hover_text("G92 X0 Y0: a temporary offset, so jobs start from where the head is now. The machine's zero corner is Settings → Laser → Origin.").clicked() {
             app.set_origin_here(ui.input(|i| i.time));
         }
         if app.laser.origin != Some((0.0, 0.0)) && ui.button("Clear origin").on_hover_text("G92.1: back to the bed's own 0,0").clicked() {
@@ -1199,7 +1206,9 @@ pub fn bottom_bar(ui: &mut Ui, app: &mut App) {
             ui.label(RichText::new(format!("{:.0}%", app.view.zoom / 3.78 * 100.0)).color(col.weak)).on_hover_text("Zoom (100% ≈ real size on a 96 DPI screen)");
             let u = app.settings.units;
             if let Some(w) = app.canvas.hover_world {
-                ui.label(RichText::new(format!("X {:>8.2}  Y {:>8.2} {}", w.x * u.factor(), w.y * u.factor(), u.suffix())).monospace().color(col.weak));
+                let d = &app.settings.device;
+                let p = crate::gcode::machine_point(w, d.width, d.height, d.origin);
+                ui.label(RichText::new(format!("X {:>8.2}  Y {:>8.2} {}", p.x * u.factor(), p.y * u.factor(), u.suffix())).monospace().color(col.weak)).on_hover_text("Cursor position, measured from the machine zero");
             }
         });
     });

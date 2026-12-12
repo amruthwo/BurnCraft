@@ -45,7 +45,7 @@ const STEPS: &[Step] = &[
     },
     Step {
         title: "The canvas",
-        body: "This is the laser bed; (0, 0) is the front-left corner. Scroll to zoom, drag with the middle or right mouse button to pan.\n\nWhile you draw, smart guides snap to ends, middles, centres and alignments, and show green guide lines.",
+        body: "This is the laser bed. The origin cross is the machine's zero, front-left unless you choose another corner or the centre in Settings → Laser → Origin. Scroll to zoom, drag with the middle or right mouse button to pan.\n\nWhile you draw, smart guides snap to ends, middles, centres and alignments, and show green guide lines.",
         target: &["canvas"],
         tab: None,
         side: None,

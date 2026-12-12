@@ -314,7 +314,7 @@ impl Settings {
             "ui_scale": self.ui_scale,
             "units": if self.units == Units::Mm { "mm" } else { "in" },
             "keymap": self.keymap.to_json(),
-            "device": { "name": d.name, "width": d.width, "height": d.height, "s_max": d.s_max, "rapid_speed": d.rapid_speed, "baud": d.baud, "port": d.port, "dynamic_power": d.dynamic_power, "controller": d.controller.id(), "ip": d.ip, "board": d.board, "galvo": serde_json::to_value(&d.galvo).unwrap_or(Value::Null), "rotary": serde_json::to_value(&d.rotary).unwrap_or(Value::Null),
+            "device": { "name": d.name, "width": d.width, "height": d.height, "origin": d.origin, "s_max": d.s_max, "rapid_speed": d.rapid_speed, "baud": d.baud, "port": d.port, "dynamic_power": d.dynamic_power, "controller": d.controller.id(), "ip": d.ip, "board": d.board, "galvo": serde_json::to_value(&d.galvo).unwrap_or(Value::Null), "rotary": serde_json::to_value(&d.rotary).unwrap_or(Value::Null),
                 "inner_first": d.opt.inner_first, "reduce_travel": d.opt.reduce_travel, "best_direction": d.opt.best_direction, "best_start": d.opt.best_start },
             "mcp": { "command": self.mcp.command, "args": self.mcp.args, "tool": self.mcp.tool, "instructions": self.mcp.instructions },
             "recent": self.recent,
@@ -374,6 +374,10 @@ impl Settings {
             dv.name = t(d, "name").unwrap_or(dv.name.clone());
             dv.width = f(d, "width").unwrap_or(dv.width);
             dv.height = f(d, "height").unwrap_or(dv.height);
+            if let Some(arr) = d.get("origin").and_then(|v| v.as_array()) {
+                let n = |i: usize| arr.get(i).and_then(|v| v.as_u64()).unwrap_or(0) as u8;
+                dv.origin = crate::gcode::valid_origin([n(0), n(1)]);
+            }
             dv.s_max = f(d, "s_max").unwrap_or(dv.s_max);
             dv.rapid_speed = f(d, "rapid_speed").unwrap_or(dv.rapid_speed);
             dv.baud = f(d, "baud").unwrap_or(dv.baud as f64) as u32;

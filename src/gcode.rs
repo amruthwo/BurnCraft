@@ -229,6 +229,9 @@ pub struct Device {
     pub name: String,
     pub width: f64,
     pub height: f64,
+    /// Which point of the bed the machine calls (0, 0): the four corners and the centre.
+    /// 0 is the front or the left, 1 is the middle, 2 is the rear or the right. [0, 0] is the usual GRBL corner.
+    pub origin: [u8; 2],
     /// Highest S value the controller accepts (GRBL $30). Default 1000.
     pub s_max: f64,
     pub rapid_speed: f64,
@@ -245,7 +248,7 @@ pub struct Device {
 
 impl Default for Device {
     fn default() -> Self {
-        Device { controller: Controller::Grbl, ip: String::new(), opt: CutOptimize::default(), name: "GRBL laser".into(), width: LBDEV_DEFAULT_WIDTH, height: LBDEV_DEFAULT_HEIGHT, s_max: 1000.0, rapid_speed: 100.0, baud: 115200, port: String::new(), dynamic_power: true, board: "M2".into(), galvo: Default::default(), rotary: Default::default() }
+        Device { controller: Controller::Grbl, ip: String::new(), opt: CutOptimize::default(), name: "GRBL laser".into(), width: LBDEV_DEFAULT_WIDTH, height: LBDEV_DEFAULT_HEIGHT, origin: [0, 0], s_max: 1000.0, rapid_speed: 100.0, baud: 115200, port: String::new(), dynamic_power: true, board: "M2".into(), galvo: Default::default(), rotary: Default::default() }
     }
 }
 
@@ -1061,6 +1064,171 @@ pub fn bed_box(dev: &Device) -> BBox {
     BBox { min: p2(-1e-6, -1e-6), max: p2(dev.width + 1e-6, dev.height + 1e-6) }
 }
 
+/// The five places the machine's zero can sit. Anything else (an edge's middle) falls back to the front-left.
+pub fn valid_origin(a: [u8; 2]) -> [u8; 2] {
+    match a {
+        [0, 0] | [2, 0] | [0, 2] | [2, 2] | [1, 1] => a,
+        _ => [0, 0],
+    }
+}
+
+pub fn origin_name(a: [u8; 2]) -> &'static str {
+    match valid_origin(a) {
+        [2, 0] => "front right",
+        [0, 2] => "rear left",
+        [2, 2] => "rear right",
+        [1, 1] => "centre",
+        _ => "front left",
+    }
+}
+
+/// A point on the drawing (front-left is 0, Y up) in the machine's coordinates, where (0, 0) is `origin`.
+pub fn machine_point(p: P2, width: f64, height: f64, origin: [u8; 2]) -> P2 {
+    let o = valid_origin(origin);
+    let x = match o[0] {
+        2 => width - p.x,
+        1 => p.x - width / 2.0,
+        _ => p.x,
+    };
+    let y = match o[1] {
+        2 => height - p.y,
+        1 => p.y - height / 2.0,
+        _ => p.y,
+    };
+    p2(x, y)
+}
+
+/// The drawing point the machine calls `m`. The centre is not its own inverse, so this is separate from `machine_point`.
+pub fn bed_point(m: P2, width: f64, height: f64, origin: [u8; 2]) -> P2 {
+    let o = valid_origin(origin);
+    let x = match o[0] {
+        2 => width - m.x,
+        1 => m.x + width / 2.0,
+        _ => m.x,
+    };
+    let y = match o[1] {
+        2 => height - m.y,
+        1 => m.y + height / 2.0,
+        _ => m.y,
+    };
+    p2(x, y)
+}
+
+/// Where the cross sits: the bed point the machine calls (0, 0).
+pub fn origin_on_bed(width: f64, height: f64, origin: [u8; 2]) -> P2 {
+    bed_point(p2(0.0, 0.0), width, height, origin)
+}
+
+/// Rewrite absolute X/Y into the machine's coordinates. Relative moves (G91, jog) are left alone.
+/// Front-left returns the lines unchanged.
+pub fn machine_lines(lines: &[String], dev: &Device) -> Vec<String> {
+    if valid_origin(dev.origin) == [0, 0] {
+        return lines.to_vec();
+    }
+    let mut abs = true;
+    let mut out = Vec::with_capacity(lines.len() + 1);
+    out.push(format!("; BurnCraft origin: {}", origin_name(dev.origin)));
+    for line in lines {
+        out.push(rewrite_motion_line(line, dev, &mut abs));
+    }
+    out
+}
+
+/// The same for a whole program. Front-left returns the text unchanged.
+pub fn machine_gcode(gcode: &str, dev: &Device) -> String {
+    if valid_origin(dev.origin) == [0, 0] {
+        return gcode.to_string();
+    }
+    let lines: Vec<String> = gcode.lines().map(|s| s.to_string()).collect();
+    let mut s = machine_lines(&lines, dev).join("\n");
+    s.push('\n');
+    s
+}
+
+fn rewrite_motion_line(line: &str, dev: &Device, abs: &mut bool) -> String {
+    let code = line.split(';').next().unwrap_or("");
+    let upper = code.to_ascii_uppercase();
+    if upper.contains("G91") {
+        *abs = false;
+    } else if upper.contains("G90") {
+        *abs = true;
+    }
+    if !*abs || !is_motion(&upper) {
+        return line.to_string();
+    }
+    let (Some((xs, xe, x)), Some((ys, ye, y))) = (word_span(code, 'X'), word_span(code, 'Y')) else {
+        return line.to_string();
+    };
+    let m = machine_point(p2(x, y), dev.width, dev.height, dev.origin);
+    let (nx, ny) = (f3(m.x), f3(m.y));
+    let (code_part, comment) = match line.split_once(';') {
+        Some((c, rest)) => (c.to_string(), format!(";{rest}")),
+        None => (line.to_string(), String::new()),
+    };
+    let mut s = code_part;
+    if xs < ys {
+        s.replace_range(ys..ye, &ny);
+        s.replace_range(xs..xe, &nx);
+    } else {
+        s.replace_range(xs..xe, &nx);
+        s.replace_range(ys..ye, &ny);
+    }
+    s.push_str(&comment);
+    s
+}
+
+fn is_motion(upper: &str) -> bool {
+    let b = upper.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'G' {
+            let mut j = i + 1;
+            while j < b.len() && b[j].is_ascii_digit() {
+                j += 1;
+            }
+            if let Ok(n) = upper[i + 1..j].parse::<u32>() {
+                if n <= 3 {
+                    return true;
+                }
+            }
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    false
+}
+
+/// Byte range of the number after the last `letter` in `code` (the comment is already stripped), and its value.
+fn word_span(code: &str, letter: char) -> Option<(usize, usize, f64)> {
+    let b = code.as_bytes();
+    let want = letter.to_ascii_uppercase() as u8;
+    let mut found = None;
+    let mut i = 0;
+    while i < b.len() {
+        if b[i].is_ascii_alphabetic() && b[i].to_ascii_uppercase() == want {
+            let start = i + 1;
+            let mut j = start;
+            if j < b.len() && (b[j] == b'+' || b[j] == b'-') {
+                j += 1;
+            }
+            let num_at = j;
+            while j < b.len() && (b[j].is_ascii_digit() || b[j] == b'.') {
+                j += 1;
+            }
+            if j > num_at {
+                if let Ok(v) = code[start..j].parse::<f64>() {
+                    found = Some((start, j, v));
+                }
+            }
+            i = j.max(i + 1);
+        } else {
+            i += 1;
+        }
+    }
+    found
+}
+
 /// Split closed outlines into islands: an outline with the holes directly inside it.
 /// Nesting alternates (even-odd): a shape inside a hole is its own island.
 pub fn islands(rings: &[Vec<P2>]) -> Vec<Vec<Vec<P2>>> {
@@ -1479,6 +1647,36 @@ mod laser_on_tests {
         let c = doc.cut_mut(0);
         (c.mode, c.interval, c.overscan_percent, c.max_power, c.min_power) = (CutMode::Image, 1.0, 0.0, 50.0, 0.0);
         doc
+    }
+
+    #[test]
+    fn the_machine_origin_is_a_corner_or_the_centre() {
+        assert_eq!(valid_origin([1, 0]), [0, 0]);
+        assert_eq!(valid_origin([2, 2]), [2, 2]);
+        let (w, h) = (300.0, 200.0);
+        let spots = [[0, 0], [2, 0], [0, 2], [2, 2], [1, 1]];
+        for o in spots {
+            let zero = origin_on_bed(w, h, o);
+            let back = machine_point(zero, w, h, o);
+            assert!(back.x.abs() < 1e-9 && back.y.abs() < 1e-9, "{o:?} zero {zero:?} reads as {back:?}");
+            for p in [p2(0.0, 0.0), p2(w, 0.0), p2(0.0, h), p2(w, h), p2(40.0, 25.0)] {
+                let m = machine_point(p, w, h, o);
+                let bed = bed_point(m, w, h, o);
+                assert!((bed.x - p.x).abs() < 1e-9 && (bed.y - p.y).abs() < 1e-9, "{o:?} {p:?}");
+            }
+        }
+        let c = machine_point(p2(0.0, 0.0), w, h, [1, 1]);
+        assert_eq!((c.x, c.y), (-150.0, -100.0));
+        let dev = Device { width: w, height: h, origin: [2, 2], ..Device::default() };
+        let out = machine_gcode("G90\nG1 X0 Y0\n", &dev);
+        assert!(out.contains("X300") && out.contains("Y200"), "{out}");
+        let jog = machine_gcode("$J=G91 X10 Y-5\n", &dev);
+        assert!(jog.contains("X10") && jog.contains("Y-5"), "{jog}");
+        assert_eq!(machine_gcode("G1 X1 Y2\n", &Device::default()), "G1 X1 Y2\n");
+        // a centre job keeps the negative coordinates the bed check would have rejected
+        let mid = Device { origin: [1, 1], ..dev };
+        let sent = machine_lines(&["G90".into(), "G1 X0 Y0".into()], &mid);
+        assert!(sent.iter().any(|l| l.contains("X-150") && l.contains("Y-100")), "{sent:?}");
     }
 
     #[test]

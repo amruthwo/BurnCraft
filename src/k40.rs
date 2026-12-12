@@ -327,9 +327,16 @@ pub fn mils(p: P2) -> (i64, i64) {
     ((p.x / 25.4 * 1000.0).round() as i64, (p.y / 25.4 * 1000.0).round() as i64)
 }
 
-/// Where the head waits between jobs: home, the back-left corner.
+/// The same point in the machine's coordinates, then mils. Front-left is unchanged.
+/// A rotary job's Y is travel around the object, so it stays in the board's own coordinates.
+fn machine_mils(p: P2, dev: &Device) -> (i64, i64) {
+    let p = if dev.rotary.enabled { p } else { crate::gcode::machine_point(p, dev.width, dev.height, dev.origin) };
+    mils(p)
+}
+
+/// Where the head waits between jobs: the machine's home, the back-left of the bed, in machine coordinates.
 pub fn home_mils(dev: &Device) -> (i64, i64) {
-    mils(p2(0.0, dev.height))
+    machine_mils(p2(0.0, dev.height), dev)
 }
 
 /// Join blocks the way K40 Whisperer does: "I", then each block, with every block's final "F" (finish) turned
@@ -361,10 +368,10 @@ pub fn job_egv(job: &Job, dev: &Device) -> Vec<u8> {
             break;
         }
         let speed = moves[i].speed;
-        let first = mils(moves[i].from);
+        let first = machine_mils(moves[i].from, dev);
         let mut segs = Vec::new();
         while i < moves.len() && (moves[i].power <= 0.0 || (moves[i].speed - speed).abs() < 1e-9) {
-            segs.push((mils(moves[i].to), moves[i].power > 0.0));
+            segs.push((machine_mils(moves[i].to, dev), moves[i].power > 0.0));
             i += 1;
         }
         // trailing travel isn't needed: the block returns home itself
@@ -380,11 +387,11 @@ pub fn job_egv(job: &Job, dev: &Device) -> Vec<u8> {
 pub fn frame_egv(b: BBox, dev: &Device) -> Vec<u8> {
     let start = home_mils(dev);
     let c = [p2(b.min.x, b.max.y), p2(b.max.x, b.max.y), p2(b.max.x, b.min.y), p2(b.min.x, b.min.y), p2(b.min.x, b.max.y)];
-    let segs: Vec<((i64, i64), bool)> = c[1..].iter().map(|p| (mils(*p), false)).collect();
+    let segs: Vec<((i64, i64), bool)> = c[1..].iter().map(|p| (machine_mils(*p, dev), false)).collect();
     // the frame's sides are long moves, so make them as laser-off cuts (steady speed, no stops)
     let mut e = Egv::default();
     e.write_all(&speed_code(FRAME_SPEED, 0, &dev.board));
-    let first = mils(c[0]);
+    let first = machine_mils(c[0], dev);
     e.dir_dist(first.0 - start.0, first.1 - start.1, false);
     e.flush(Some(false));
     e.write(b'N');
