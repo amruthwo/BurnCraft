@@ -108,7 +108,7 @@ jobs:
 
   # One universal app (Apple Silicon + Intel), packed as .dmg and as a zipped .app.
   macos:
-    runs-on: macos-latest
+    runs-on: macos-15
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
