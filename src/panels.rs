@@ -955,18 +955,34 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
     }
     ui.horizontal(|ui| {
         ui.label("Port");
-        egui::ComboBox::from_id_salt("port").selected_text(if dev.port.is_empty() { "choose…".to_string() } else { dev.port.clone() }).show_ui(ui, |ui| {
-            if app.ports.is_empty() {
-                ui.label("No serial ports found");
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            egui::ComboBox::from_id_salt("port").selected_text(if dev.port.is_empty() { "choose…".to_string() } else { dev.port.clone() }).show_ui(ui, |ui| {
+                if app.ports.is_empty() {
+                    ui.label("No serial ports found");
+                }
+                for p in &app.ports {
+                    ui.selectable_value(&mut dev.port, p.clone(), p);
+                }
+            });
+            if icon_button(ui, Icon::Refresh, 16.0).on_hover_text("Look for ports again").clicked() {
+                app.ports = Laser::ports();
             }
-            for p in &app.ports {
-                ui.selectable_value(&mut dev.port, p.clone(), p);
+        }
+        // The browser has no port names: ask it which USB serial adapter to use, then remember that one.
+        #[cfg(target_arch = "wasm32")]
+        {
+            let chosen = crate::laser_web::port_label();
+            ui.label(if chosen.is_empty() { "none chosen".to_string() } else { chosen });
+            if ui.button("Choose port…").on_hover_text("Pick the laser's USB serial adapter (Chrome or Edge)").clicked() {
+                crate::laser_web::choose_port();
             }
-        });
-        if icon_button(ui, Icon::Refresh, 16.0).on_hover_text("Look for ports again").clicked() {
-            app.ports = Laser::ports();
         }
     });
+    #[cfg(target_arch = "wasm32")]
+    if !crate::laser_web::supported() {
+        ui.colored_label(Color32::from_rgb(230, 150, 60), "This browser has no Web Serial: connect from Chrome or Edge on a computer.");
+    }
     ui.horizontal(|ui| {
         ui.label("Baud");
         egui::ComboBox::from_id_salt("baud").selected_text(dev.baud.to_string()).show_ui(ui, |ui| {
@@ -975,7 +991,11 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
             }
         });
         let label = if app.laser.connected { "Disconnect" } else { "Connect" };
-        if ui.add_enabled(!dev.port.is_empty() || app.laser.connected, egui::Button::new(label)).clicked() {
+        #[cfg(target_arch = "wasm32")]
+        let can_connect = app.laser.connected || !crate::laser_web::port_label().is_empty();
+        #[cfg(not(target_arch = "wasm32"))]
+        let can_connect = app.laser.connected || !dev.port.is_empty();
+        if ui.add_enabled(can_connect, egui::Button::new(label)).clicked() {
             if app.laser.connected {
                 app.laser.send(Cmd::Disconnect);
             } else {

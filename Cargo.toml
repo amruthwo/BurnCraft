@@ -61,7 +61,7 @@ lopdf = { version = "0.47", default-features = false, features = ["wasm_js"] }
 js-sys = "0.3"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = ["Window", "Document", "HtmlCanvasElement", "Element", "HtmlElement", "HtmlInputElement", "HtmlAnchorElement", "FileList", "File", "Blob", "BlobPropertyBag", "Url", "Storage"] }
+web-sys = { version = "0.3", features = ["Window", "Navigator", "Document", "HtmlCanvasElement", "Element", "HtmlElement", "HtmlInputElement", "HtmlAnchorElement", "FileList", "File", "Blob", "BlobPropertyBag", "Url", "Storage", "Serial", "SerialPort", "SerialPortInfo", "SerialOptions", "ReadableStream", "ReadableStreamDefaultReader", "WritableStream", "WritableStreamDefaultWriter", "WakeLock", "WakeLockType", "WakeLockSentinel", "VisibilityState"] }
 
 [profile.release]
 opt-level = 3

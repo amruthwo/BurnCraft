@@ -1946,14 +1946,12 @@ impl App {
                 self.show_right = true;
                 if self.laser.connected {
                     self.laser.send(Cmd::Disconnect);
+                } else if self.settings.device.port.is_empty() && !cfg!(target_arch = "wasm32") {
+                    // in the browser there are no port names to choose from: the driver has the port already
+                    self.ports = Laser::ports();
+                    self.toast("Choose the laser's port in the Laser panel, then press Connect.", now);
                 } else {
-                    let port = self.settings.device.port.clone();
-                    if port.is_empty() {
-                        self.ports = Laser::ports();
-                        self.toast("Choose the laser's port in the Laser panel, then press Connect.", now);
-                    } else {
-                        self.laser.send(Cmd::Connect { port, baud: self.settings.device.baud });
-                    }
+                    self.laser.send(Cmd::Connect { port: self.settings.device.port.clone(), baud: self.settings.device.baud });
                 }
             }
             // (K40 and galvo lasers have their own Home and Frame further down)

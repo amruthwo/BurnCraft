@@ -1,8 +1,10 @@
-//! Talking to a GRBL laser over a serial port, on a background thread.
+//! Talking to a GRBL laser: on a background thread over a serial port on the desktop, through the browser's
+//! Web Serial port in the browser (`crate::laser_web`). Both speak the same `Link` protocol.
 
 use std::collections::VecDeque;
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::{Read, Write};
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::{Duration, Instant};
@@ -28,7 +30,9 @@ pub enum Event {
 }
 
 pub struct Laser {
+    #[cfg(not(target_arch = "wasm32"))]
     tx: Sender<Cmd>,
+    #[cfg(not(target_arch = "wasm32"))]
     rx: Receiver<Event>,
     pub connected: bool,
     pub state: String,
@@ -54,17 +58,23 @@ impl Default for Laser {
 
 impl Laser {
     pub fn new() -> Laser {
-        let (tx, crx) = channel::<Cmd>();
-        let (etx, rx) = channel::<Event>();
         #[cfg(not(target_arch = "wasm32"))]
-        std::thread::Builder::new().name("laser-io".into()).spawn(move || worker(crx, etx)).ok();
+        let (tx, rx) = {
+            let (tx, crx) = channel::<Cmd>();
+            let (etx, rx) = channel::<Event>();
+            std::thread::Builder::new().name("laser-io".into()).spawn(move || worker(crx, etx)).ok();
+            (tx, rx)
+        };
         #[cfg(target_arch = "wasm32")]
-        drop((crx, etx));
-        Laser { tx, rx, connected: false, state: "Not connected".into(), pos: (0.0, 0.0), console: VecDeque::new(), progress: (0, 0), homed: false, home_warned: false, origin: Some((0.0, 0.0)), machine_pos: true }
+        crate::laser_web::start();
+        Laser { connected: false, state: "Not connected".into(), pos: (0.0, 0.0), console: VecDeque::new(), progress: (0, 0), homed: false, home_warned: false, origin: Some((0.0, 0.0)), machine_pos: true, #[cfg(not(target_arch = "wasm32"))] tx, #[cfg(not(target_arch = "wasm32"))] rx }
     }
 
     pub fn send(&self, c: Cmd) {
+        #[cfg(not(target_arch = "wasm32"))]
         let _ = self.tx.send(c);
+        #[cfg(target_arch = "wasm32")]
+        crate::laser_web::send(c);
     }
 
     pub fn log(&mut self, s: impl Into<String>) {
@@ -74,35 +84,45 @@ impl Laser {
         }
     }
 
-    /// Drain events from the worker; returns true if anything changed.
+    /// Drain events from the driver; returns true if anything changed.
     pub fn poll(&mut self) -> bool {
         let mut changed = false;
+        #[cfg(not(target_arch = "wasm32"))]
         while let Ok(e) = self.rx.try_recv() {
             changed = true;
-            match e {
-                Event::Connected(p) => {
-                    self.connected = true;
-                    self.homed = false;
-                    self.home_warned = false;
-                    self.origin = Some((0.0, 0.0));
-                    self.state = "Connected".into();
-                    self.log(format!("Connected to {p}"));
-                }
-                Event::Disconnected(why) => {
-                    self.connected = false;
-                    self.state = "Not connected".into();
-                    self.log(why);
-                }
-                Event::Line(l) => self.log(l),
-                Event::Status { state, x, y, machine } => {
-                    self.state = state;
-                    self.pos = (x, y);
-                    self.machine_pos = machine;
-                }
-                Event::Progress { sent, total } => self.progress = (sent, total),
-            }
+            self.apply(e);
+        }
+        #[cfg(target_arch = "wasm32")]
+        while let Some(e) = crate::laser_web::event() {
+            changed = true;
+            self.apply(e);
         }
         changed
+    }
+
+    fn apply(&mut self, e: Event) {
+        match e {
+            Event::Connected(p) => {
+                self.connected = true;
+                self.homed = false;
+                self.home_warned = false;
+                self.origin = Some((0.0, 0.0));
+                self.state = "Connected".into();
+                self.log(format!("Connected to {p}"));
+            }
+            Event::Disconnected(why) => {
+                self.connected = false;
+                self.state = "Not connected".into();
+                self.log(why);
+            }
+            Event::Line(l) => self.log(l),
+            Event::Status { state, x, y, machine } => {
+                self.state = state;
+                self.pos = (x, y);
+                self.machine_pos = machine;
+            }
+            Event::Progress { sent, total } => self.progress = (sent, total),
+        }
     }
 
     pub fn ports() -> Vec<String> {
@@ -113,15 +133,93 @@ impl Laser {
     }
 }
 
+/// The GRBL conversation on top of a byte pipe: a queue of lines, each waiting for `ok`, and the replies that
+/// come back. The desktop thread and the browser's Web Serial driver both drive one.
+pub struct Link {
+    queue: VecDeque<String>,
+    waiting_ok: bool,
+    buf: String,
+    total: usize,
+    sent: usize,
+}
+
+impl Default for Link {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Link {
+    pub fn new() -> Link {
+        Link { queue: VecDeque::new(), waiting_ok: false, buf: String::new(), total: 0, sent: 0 }
+    }
+
+    /// Queue lines; anything after a `;` is a comment.
+    pub fn queue(&mut self, lines: Vec<String>) {
+        for l in lines {
+            let l = l.split(';').next().unwrap_or("").trim().to_string();
+            if !l.is_empty() {
+                self.queue.push_back(l);
+            }
+        }
+        self.total = self.sent + self.queue.len();
+    }
+
+    /// The next line to write, once GRBL has acknowledged the one before; reports progress as it goes.
+    pub fn next(&mut self, out: &mut dyn FnMut(Event)) -> Option<String> {
+        if self.waiting_ok {
+            return None;
+        }
+        let l = self.queue.pop_front()?;
+        self.waiting_ok = true;
+        self.sent += 1;
+        out(Event::Progress { sent: self.sent, total: self.total });
+        if self.queue.is_empty() {
+            self.total = 0;
+            self.sent = 0;
+        }
+        Some(l)
+    }
+
+    /// Bytes from the laser: `ok` / `error` release the next line, `<...>` is a status, the rest is logged.
+    pub fn feed(&mut self, bytes: &[u8], out: &mut dyn FnMut(Event)) {
+        self.buf.push_str(&String::from_utf8_lossy(bytes));
+        while let Some(i) = self.buf.find('\n') {
+            let line = self.buf[..i].trim().to_string();
+            self.buf.drain(..=i);
+            if line.is_empty() {
+                continue;
+            }
+            if line == "ok" || line.starts_with("error") {
+                self.waiting_ok = false;
+                if line.starts_with("error") {
+                    out(Event::Line(line));
+                }
+            } else if line.starts_with('<') {
+                if let Some(ev) = parse_status(&line) {
+                    out(ev);
+                }
+            } else {
+                out(Event::Line(line));
+            }
+        }
+    }
+
+    /// After Disconnect, Clear queue or a soft reset (0x18): GRBL forgets what was queued.
+    pub fn clear(&mut self) {
+        self.queue.clear();
+        self.waiting_ok = false;
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn worker(rx: Receiver<Cmd>, tx: Sender<Event>) {
     let mut port: Option<Box<dyn serialport::SerialPort>> = None;
-    let mut queue: VecDeque<String> = VecDeque::new();
-    let mut waiting_ok = false;
-    let mut buf = String::new();
-    let mut total = 0usize;
-    let mut sent = 0usize;
+    let mut link = Link::new();
     let mut last_status = Instant::now();
+    let mut send = |e: Event| {
+        let _ = tx.send(e);
+    };
     loop {
         // commands
         loop {
@@ -130,61 +228,40 @@ fn worker(rx: Receiver<Cmd>, tx: Sender<Event>) {
                 Ok(Cmd::Connect { port: name, baud }) => match serialport::new(&name, baud).timeout(Duration::from_millis(20)).open() {
                     Ok(mut p) => {
                         let _ = p.write_all(b"\r\n\r\n");
+                        link.clear();
                         port = Some(p);
-                        let _ = tx.send(Event::Connected(name));
+                        send(Event::Connected(name));
                     }
                     Err(e) => {
-                        let _ = tx.send(Event::Disconnected(format!("Could not open {name}: {e}")));
+                        send(Event::Disconnected(format!("Could not open {name}: {e}")));
                     }
                 },
                 Ok(Cmd::Disconnect) => {
                     port = None;
-                    queue.clear();
-                    waiting_ok = false;
-                    let _ = tx.send(Event::Disconnected("Disconnected".into()));
+                    link.clear();
+                    send(Event::Disconnected("Disconnected".into()));
                 }
-                Ok(Cmd::Send(lines)) => {
-                    for l in lines {
-                        let l = l.split(';').next().unwrap_or("").trim().to_string();
-                        if !l.is_empty() {
-                            queue.push_back(l);
-                        }
-                    }
-                    total = sent + queue.len();
-                }
+                Ok(Cmd::Send(lines)) => link.queue(lines),
                 Ok(Cmd::Realtime(b)) => {
                     if let Some(p) = port.as_mut() {
                         let _ = p.write_all(&[b]);
                     }
                     if b == 0x18 {
-                        queue.clear();
-                        waiting_ok = false;
+                        link.clear();
                     }
                 }
-                Ok(Cmd::ClearQueue) => {
-                    queue.clear();
-                    waiting_ok = false;
-                }
+                Ok(Cmd::ClearQueue) => link.clear(),
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => return,
             }
         }
         let Some(p) = port.as_mut() else { continue };
         // send next line
-        if !waiting_ok {
-            if let Some(l) = queue.pop_front() {
-                if p.write_all(format!("{l}\n").as_bytes()).is_err() {
-                    port = None;
-                    let _ = tx.send(Event::Disconnected("Connection lost".into()));
-                    continue;
-                }
-                waiting_ok = true;
-                sent += 1;
-                let _ = tx.send(Event::Progress { sent, total });
-                if queue.is_empty() {
-                    total = 0;
-                    sent = 0;
-                }
+        if let Some(l) = link.next(&mut send) {
+            if p.write_all(format!("{l}\n").as_bytes()).is_err() {
+                port = None;
+                send(Event::Disconnected("Connection lost".into()));
+                continue;
             }
         }
         if last_status.elapsed() > Duration::from_millis(250) {
@@ -194,33 +271,12 @@ fn worker(rx: Receiver<Cmd>, tx: Sender<Event>) {
         // read replies
         let mut chunk = [0u8; 512];
         match p.read(&mut chunk) {
-            Ok(n) if n > 0 => {
-                buf.push_str(&String::from_utf8_lossy(&chunk[..n]));
-                while let Some(i) = buf.find('\n') {
-                    let line = buf[..i].trim().to_string();
-                    buf.drain(..=i);
-                    if line.is_empty() {
-                        continue;
-                    }
-                    if line == "ok" || line.starts_with("error") {
-                        waiting_ok = false;
-                        if line.starts_with("error") {
-                            let _ = tx.send(Event::Line(line));
-                        }
-                    } else if line.starts_with('<') {
-                        if let Some(ev) = parse_status(&line) {
-                            let _ = tx.send(ev);
-                        }
-                    } else {
-                        let _ = tx.send(Event::Line(line));
-                    }
-                }
-            }
+            Ok(n) if n > 0 => link.feed(&chunk[..n], &mut send),
             Ok(_) => {}
             Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {}
             Err(_) => {
                 port = None;
-                let _ = tx.send(Event::Disconnected("Connection lost".into()));
+                send(Event::Disconnected("Connection lost".into()));
             }
         }
     }
@@ -261,6 +317,32 @@ mod tests {
                 assert!(machine);
             }
             _ => panic!(),
+        }
+    }
+
+    #[test]
+    fn link_sends_one_line_per_ok() {
+        use super::{Event, Link};
+        let mut link = Link::new();
+        let mut lines = Vec::new();
+        let mut events = Vec::new();
+        {
+            let mut out = |e: Event| events.push(e);
+            link.queue(vec!["G1 X1 ; a comment".into(), "".into(), "G1 X2".into()]);
+            lines.push(link.next(&mut out));
+            lines.push(link.next(&mut out));
+            link.feed(b"ok\r\n", &mut out);
+            lines.push(link.next(&mut out));
+            link.feed(b"<Idle|MPos:1.000,2.000,0.000>\r\nerror:9\r\n", &mut out);
+            lines.push(link.next(&mut out));
+        }
+        assert_eq!(lines.iter().map(|l| l.as_deref()).collect::<Vec<_>>(), vec![Some("G1 X1"), None, Some("G1 X2"), None]);
+        match events.as_slice() {
+            [Event::Progress { sent: 1, total: 2 }, Event::Progress { sent: 2, total: 2 }, Event::Status { state, .. }, Event::Line(line)] => {
+                assert_eq!(state, "Idle");
+                assert_eq!(line, "error:9");
+            }
+            other => panic!("unexpected events: {other:?}"),
         }
     }
 }
