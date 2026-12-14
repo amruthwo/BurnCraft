@@ -48,7 +48,7 @@ pub struct BarcodeState {
     /// Bar height in mm (1D codes).
     pub height: f64,
     pub quiet_zone: bool,
-    /// Burn the light modules instead of the dark ones (for dark materials such as slate or anodised metal).
+    /// Burn the light modules instead of the dark ones (for dark materials such as slate or anodized metal).
     pub invert: bool,
     pub human_text: bool,
 }
@@ -119,7 +119,7 @@ pub fn encode(kind: Kind, text: &str) -> Result<Matrix, String> {
     }
 }
 
-/// Closed rectangles (mm, centred on the origin, y up) for the modules to burn.
+/// Closed rectangles (mm, centered on the origin, y up) for the modules to burn.
 pub fn outlines(st: &BarcodeState, m: &Matrix) -> Vec<Vec<P2>> {
     let quiet = if st.quiet_zone { if st.kind.is_2d() { 2 } else { 10 } } else { 0 };
     let cols = m.w + quiet * 2;

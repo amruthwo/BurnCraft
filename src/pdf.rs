@@ -1,10 +1,10 @@
 //! PDF in and out, with `lopdf` (MIT) for the file structure; the drawing is read and written here.
 //!
 //! Import reads one page's vector drawing: paths (lines, curves, rectangles) through their transforms and
-//! nested forms, each painted colour to the nearest layer, and embedded pictures (JPEG, or 8-bit RGB / grey /
+//! nested forms, each painted color to the nearest layer, and embedded pictures (JPEG, or 8-bit RGB / gray /
 //! CMYK). Text is left out with a note (convert it to outlines first). Decompression is capped, and nothing
 //! outside the file is ever read. Export writes a one-page vector PDF at real size, with curves, layer
-//! colours and pictures.
+//! colors and pictures.
 
 use crate::geom::*;
 use crate::model::*;
@@ -80,7 +80,7 @@ struct Reader<'a> {
 /// The most drawing operations one PDF page import runs, counting every repeat of a Form.
 const MAX_OPS: u64 = 5_000_000;
 
-fn colour(ops: &[Object]) -> [u8; 3] {
+fn color(ops: &[Object]) -> [u8; 3] {
     let v: Vec<f64> = ops.iter().filter(|o| matches!(o, Object::Integer(_) | Object::Real(_))).map(num).collect();
     let c = |x: f64| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
     match v.len() {
@@ -170,7 +170,7 @@ impl Reader<'_> {
                     cur = c[0];
                     start = c[0];
                 }
-                // painting: strokes take the stroke colour, fills the fill colour
+                // painting: strokes take the stroke color, fills the fill color
                 "S" | "s" | "B" | "B*" | "b" | "b*" | "f" | "F" | "f*" => {
                     if matches!(operator.as_str(), "s" | "b" | "b*") && cur.dist(start) > 1e-9 {
                         path.push(Seg::line(cur, start));
@@ -180,8 +180,8 @@ impl Reader<'_> {
                     self.groups.entry(rgb).or_default().extend(path.drain(..).map(|s| s.map(&|p| to.apply(p))));
                 }
                 "n" => path.clear(),
-                "G" | "RG" | "K" | "SC" | "SCN" => gs.stroke = colour(o),
-                "g" | "rg" | "k" | "sc" | "scn" => gs.fill = colour(o),
+                "G" | "RG" | "K" | "SC" | "SCN" => gs.stroke = color(o),
+                "g" | "rg" | "k" | "sc" | "scn" => gs.fill = color(o),
                 "BT" => {
                     in_text = true;
                     text_shown = false;
@@ -232,7 +232,7 @@ impl Reader<'_> {
         }
     }
 
-    /// A picture's pixels: JPEG as it is, or 8-bit grey / RGB / CMYK samples.
+    /// A picture's pixels: JPEG as it is, or 8-bit gray / RGB / CMYK samples.
     fn image(&self, s: &Stream) -> Option<BitmapData> {
         let d = &s.dict;
         let filters: Vec<Vec<u8>> = match d.get(b"Filter") {
@@ -501,7 +501,7 @@ mod tests {
         let bytes = export(&shapes, page).unwrap();
         assert_eq!(page_count(&bytes).unwrap(), 1);
         let im = import(&bytes, 1, 100.0).unwrap();
-        assert_eq!(im.paths.len(), 2, "one per layer colour");
+        assert_eq!(im.paths.len(), 2, "one per layer color");
         assert!(im.paths.iter().any(|(_, c)| *c == layer_rgb(1)) && im.paths.iter().any(|(_, c)| *c == layer_rgb(2)));
         assert!(im.paths.iter().any(|(pd, _)| pd.prims.iter().any(|p| p.kind == PrimKind::Bezier)), "curves stay curves");
         let b = bounds(&im);

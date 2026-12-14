@@ -1,7 +1,7 @@
 # Third-party notices
 
 BurnCraft is licensed under the GNU GPL v3 or later (see [LICENSE](LICENSE)). Parts of it are based on the
-open-source projects below, whose licences allow this. Their notices are kept here as those licences require.
+open-source projects below, whose licenses allow this. Their notices are kept here as those licenses require.
 
 ## K40 Whisperer
 

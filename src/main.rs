@@ -76,7 +76,7 @@ Usage:
   burncraft [project.lbrn2 | image.png]   open a project or image
   burncraft --screenshot <file.png>       draw ~120 frames, save a picture of the window, exit
   burncraft --mcp                         run as an MCP server on stdin/stdout (for AI assistants)
-  burncraft --vectorize <in.png> <out.svg> turn a colour picture into an SVG (VTracer)
+  burncraft --vectorize <in.png> <out.svg> turn a color picture into an SVG (VTracer)
   burncraft --help
 ";
 
@@ -138,9 +138,13 @@ impl Root {
             if std::env::var("BURNCRAFT_UNITS").is_ok_and(|v| v == "in") {
                 app.settings.units = settings::Units::Inch;
             }
-            // BURNCRAFT_UNITS=mm: millimetres, whatever this computer's settings say
+            // BURNCRAFT_UNITS=mm: millimeters, whatever this computer's settings say
             if std::env::var("BURNCRAFT_UNITS").is_ok_and(|v| v == "mm") {
                 app.settings.units = settings::Units::Mm;
+            }
+            // BURNCRAFT_ORIGIN=2,2 shows the laser's zero in another corner (2,2 rear right, 1,1 center)
+            if let Some(o) = std::env::var("BURNCRAFT_ORIGIN").ok().and_then(|v| v.split_once(',').and_then(|(x, y)| Some([x.trim().parse().ok()?, y.trim().parse().ok()?]))) {
+                app.settings.device.origin = gcode::valid_origin(o);
             }
             // BURNCRAFT_WIN=vartext / camera opens that window in the screenshot
             match std::env::var("BURNCRAFT_WIN").unwrap_or_default().as_str() {
@@ -163,6 +167,14 @@ impl Root {
                             app.warp = warp::Warp { kind: warp::WarpKind::Arch, amount: 0.5, ..Default::default() };
                             app.tool = app::Tool::Warp;
                         }
+                    }
+                }
+                // a text bent with the Warp tool, still editable (Properties shows the warp)
+                "warpedtext" => {
+                    if let Some(i) = app.doc.shapes.iter().position(|s| matches!(s.kind, model::ShapeKind::Text { .. })) {
+                        let _ = warp::apply(&mut app.doc, &[i], &warp::Warp { kind: warp::WarpKind::Arch, amount: 0.5, ..Default::default() });
+                        app.sel = vec![i];
+                        app.side_tab = app::SideTab::Properties;
                     }
                 }
                 // the BurnAnt benchmark, and a Colony tile for a material
@@ -449,6 +461,13 @@ impl eframe::App for Root {
         if !self.started {
             self.started = true;
             ctx.options_mut(|o| o.zoom_with_keyboard = false);
+            // the interface font has no arrows (→ ↑ ↓, used in help and hints): fall back to egui's own
+            // monospace font, which has them
+            let mut fonts = egui::FontDefinitions::default();
+            if let Some(list) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
+                list.push("Hack".into());
+            }
+            ctx.set_fonts(fonts);
             self.app.apply_theme(&ctx);
             if ctx.content_rect().width() < 900.0 {
                 self.app.show_left = false;
@@ -680,8 +699,16 @@ impl eframe::App for Root {
                 ctx.request_repaint_after(std::time::Duration::from_millis(200));
             }
         }
+        // reported head positions are turned back into bed positions with the current Origin
+        app.laser.axes = app.gcode_axes();
         if app.laser.poll() || app.laser.connected {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        }
+        // text copied or cut in a text box: egui's own clipboard isn't built in (see clipboard_shortcuts in
+        // main), so put it on the system clipboard ourselves, or it would never leave BurnCraft
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(t) = ctx.output(|o| o.commands.iter().rev().find_map(|c| if let egui::OutputCommand::CopyText(t) = c { Some(t.clone()) } else { None })) {
+            platform::clipboard_set_text(&t);
         }
         // ask before closing with unsaved work
         if ctx.input(|i| i.viewport().close_requested()) && app.any_dirty() && app.screenshot.is_none() && !app.pending_quit {

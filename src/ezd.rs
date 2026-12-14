@@ -1,6 +1,6 @@
 //! EZCad2 project files (.ezd): import the shapes, text, images and pen settings.
 //!
-//! The file layout follows the open-source reader in MeerK40t (`meerk40t/extra/ezd.py`, MIT licence):
+//! The file layout follows the open-source reader in MeerK40t (`meerk40t/extra/ezd.py`, MIT license):
 //! a UTF-16 "EZCADUNI" header, a seek table, 256 pens, and a Huffman-compressed stream of objects (curves,
 //! rectangles, circles, ellipses, polygons, text, images, groups and hatches). EZCad2 measures in mm from the
 //! middle of the field with Y up; BurnCraft puts that middle in the middle of the work area.
@@ -439,7 +439,7 @@ pub struct Import {
     pub notes: Vec<String>,
 }
 
-/// Pen number → BurnCraft colour layer (pens 0–29 keep their number).
+/// Pen number → BurnCraft color layer (pens 0–29 keep their number).
 pub fn pen_layer(pen: i64) -> usize {
     (pen.max(0) as usize) % COLOR_LAYERS
 }

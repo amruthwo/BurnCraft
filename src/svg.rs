@@ -1,5 +1,5 @@
 //! SVG in and out: import and paste with `usvg` (sizes and units, viewBox, transforms, every shape kind,
-//! colours and embedded pictures), and copy as SVG text for other programs.
+//! colors and embedded pictures), and copy as SVG text for other programs.
 //!
 //! SVG measures in pixels at 96 per inch and its Y runs down; BurnCraft uses mm with Y up. On the way in, the
 //! page's top-left corner goes to the bed's top-left; on the way out, the given frame becomes the page.
@@ -12,7 +12,7 @@ pub const PX_MM: f64 = 25.4 / 96.0;
 
 /// What an SVG brought in.
 pub struct Imported {
-    /// Outlines, one path per colour (curves kept), with the RGB colour they were drawn in.
+    /// Outlines, one path per color (curves kept), with the RGB color they were drawn in.
     pub paths: Vec<(PathData, [u8; 3])>,
     /// Embedded pictures: bitmap, width and height in mm, and where it sits (local → world).
     pub images: Vec<(BitmapData, f64, f64, Xform)>,
@@ -54,7 +54,7 @@ pub fn import(data: &[u8], page_top: f64) -> Result<Imported, String> {
             if !p.is_visible() {
                 return;
             }
-            // the outline's colour: its stroke, or else its fill
+            // the outline's color: its stroke, or else its fill
             let paint = p.stroke().map(|s| s.paint()).or_else(|| p.fill().map(|f| f.paint()));
             let rgb = match paint {
                 Some(usvg::Paint::Color(c)) => [c.red, c.green, c.blue],
@@ -86,7 +86,7 @@ pub fn import(data: &[u8], page_top: f64) -> Result<Imported, String> {
             if w < 1e-6 || h < 1e-6 {
                 return;
             }
-            // the bitmap's own frame: x along its top edge, y up its left side, centred
+            // the bitmap's own frame: x along its top edge, y up its left side, centered
             let ux = (tr - tl) * (1.0 / w);
             let uy = (tl - bl) * (1.0 / h);
             let c = (tr + bl) * 0.5;
@@ -173,7 +173,7 @@ fn append_segments(pd: &mut PathData, path: &usvg::tiny_skia_path::Path, map: &d
     }
 }
 
-/// The layer whose colour is closest to `rgb` (BurnCraft's colour layers).
+/// The layer whose color is closest to `rgb` (BurnCraft's color layers).
 pub fn nearest_layer(rgb: [u8; 3]) -> usize {
     let d = |a: [u8; 3]| (0..3).map(|k| (a[k] as i32 - rgb[k] as i32).pow(2)).sum::<i32>();
     (0..COLOR_LAYERS).min_by_key(|&l| d(layer_rgb(l))).unwrap_or(0)
@@ -181,7 +181,7 @@ pub fn nearest_layer(rgb: [u8; 3]) -> usize {
 
 // ------------------------------------------------------------------------------------------------- export
 
-/// The shapes as an SVG document (mm), each in its layer's colour. `frame` (world mm) becomes the page.
+/// The shapes as an SVG document (mm), each in its layer's color. `frame` (world mm) becomes the page.
 pub fn export(shapes: &[Shape], frame: BBox) -> String {
     let (w, h) = (frame.width().max(0.01), frame.height().max(0.01));
     let to = |p: P2| p2(p.x - frame.min.x, frame.max.y - p.y);
@@ -320,7 +320,7 @@ mod tests {
             <text x="5" y="45">hello</text>
         </svg>"##;
         let im = import(svg.as_bytes(), 50.0).unwrap();
-        assert_eq!(im.paths.len(), 3, "one path per colour");
+        assert_eq!(im.paths.len(), 3, "one path per color");
         assert_eq!(im.skipped_text, 1);
         let bb = |pd: &PathData| {
             let mut b = BBox::EMPTY;
@@ -372,7 +372,7 @@ mod tests {
         // same size, and the same place relative to the frame's bottom-left
         assert!((b.width() - frame.width()).abs() < 0.01 && (b.height() - frame.height()).abs() < 0.01, "{b:?} vs {frame:?}");
         assert!(b.min.x.abs() < 0.01 && b.min.y.abs() < 0.01);
-        // each shape on its layer's colour
+        // each shape on its layer's color
         assert!(back.paths.iter().any(|(_, c)| *c == layer_rgb(1)) && back.paths.iter().any(|(_, c)| *c == layer_rgb(2)));
     }
 

@@ -68,7 +68,7 @@ pub struct GearParams {
     /// Module (mm of pitch diameter per tooth); circular pitch = π × module.
     pub module: f64,
     pub pressure_angle: f64,
-    /// Centre hole diameter (0 = none).
+    /// Center hole diameter (0 = none).
     pub bore: f64,
 }
 
@@ -208,7 +208,7 @@ pub fn living_hinge(p: &HingeParams) -> Vec<Vec<P2>> {
     let mut out = Vec::new();
     let sp = p.spacing.max(0.2);
     let cols = ((w / sp).floor() as usize).min(5000);
-    // the columns centred across the area
+    // the columns centered across the area
     let x0 = (w - cols as f64 * sp) / 2.0;
     for c in 0..=cols {
         let x = x0 + c as f64 * sp;
@@ -232,7 +232,7 @@ pub fn root_diameter(p: &GearParams) -> f64 {
     ((m * n / 2.0 - 1.25 * m).max(0.1)) * 2.0
 }
 
-/// A spur gear with involute teeth, centred on (0, 0): its outline and the bore.
+/// A spur gear with involute teeth, centered on (0, 0): its outline and the bore.
 pub fn gear(p: &GearParams) -> Vec<Vec<P2>> {
     let n = p.teeth.clamp(6, 400) as f64;
     let m = p.module.clamp(0.1, 50.0);
@@ -396,7 +396,7 @@ mod tests {
         assert!(lines.len() > 20 && lines.iter().all(|l| l.len() == 2));
         let b = bounds(&lines);
         assert!(b.min.x >= 0.0 && b.max.x <= 40.0 + 1e-9 && b.min.y >= 0.0 && b.max.y <= 60.0 + 1e-9);
-        assert!((b.center().x - 20.0).abs() < 1e-9, "the columns are centred: {b:?}");
+        assert!((b.center().x - 20.0).abs() < 1e-9, "the columns are centered: {b:?}");
         // a 20-tooth module-2 gear: 44 mm across the tips, a 5 mm bore
         let g = gear(&GearParams::default());
         assert_eq!(g.len(), 2);

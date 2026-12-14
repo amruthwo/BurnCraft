@@ -164,7 +164,7 @@ jobs:
             </dict></array>
           </dict></plist>
           EOF
-          # ad-hoc signature so Apple Silicon will run it (not notarised: right-click > Open the first time)
+          # ad-hoc signature so Apple Silicon will run it (not notarized: right-click > Open the first time)
           codesign --force --deep --sign - "$APP"
           hdiutil create -volname BurnCraft -srcfolder "$APP" -ov -format UDZO "dist/BurnCraft-$VERSION-macos-universal.dmg"
           (cd dist && ditto -c -k --keepParent BurnCraft.app "BurnCraft-$VERSION-macos-universal.app.zip")

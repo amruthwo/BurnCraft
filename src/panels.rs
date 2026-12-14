@@ -158,7 +158,7 @@ fn layers(ui: &mut Ui, app: &mut App) {
         app.cuts_synced_rev = app.rev;
     }
     if app.doc.cuts.is_empty() {
-        ui.label("Layers appear here when you draw. Each colour in the bottom palette is a layer with its own speed and power.");
+        ui.label("Layers appear here when you draw. Each color in the bottom palette is a layer with its own speed and power.");
         return;
     }
     let mut changed = false;
@@ -286,6 +286,24 @@ fn layers(ui: &mut Ui, app: &mut App) {
             if save {
                 let c = app.doc.cut(idx).cloned().unwrap_or_else(|| CutSetting::new(idx));
                 app.ask_save_material(c, None, Some(idx));
+            }
+            // this color's default: what new projects (and its first use in a project) start with
+            let default = app.settings.layer_defaults.iter().find(|d| d.index == idx).cloned();
+            let about = match &default {
+                Some(d) => format!("This color's default: {} · {} mm/s · {}% · {} pass(es){}", d.mode.label(), fmt_num(d.speed), fmt_num(d.max_power), d.passes, app.materials.get(&d.material).map(|m| format!(" · {}", m.title())).unwrap_or_default()),
+                None => "This color has no saved default yet: it starts with BurnCraft's own settings.".into(),
+            };
+            let (mut make, mut reset) = (false, false);
+            ui.horizontal(|ui| {
+                ui.label("Default");
+                make = ui.small_button("Use for this color").on_hover_text(format!("Start this color with these settings in new projects, and the first time it's used in any project. Your other colors keep theirs.\n\n{about}")).clicked();
+                reset = ui.small_button("Reset to default").on_hover_text(format!("Put this layer back to this color's default settings.\n\n{about}")).clicked();
+            });
+            if make {
+                app.save_color_default(idx, now);
+            }
+            if reset {
+                app.reset_to_color_default(idx, now);
             }
         }
         let before = app.doc.cut(idx).cloned();
@@ -424,8 +442,11 @@ fn properties(ui: &mut Ui, app: &mut App) {
     let [ax, ay] = app.settings.anchor;
     let anchor_of = |b: &BBox| p2(b.min.x + b.width() * ax as f64 / 2.0, b.min.y + b.height() * ay as f64 / 2.0);
     let ap = anchor_of(&bb);
-    let mut cx = ap.x * f;
-    let mut cy = ap.y * f;
+    // shown the way the laser counts (Settings → Laser → Origin)
+    let axes = crate::gcode::Axes::of(&app.settings.device, false);
+    let shown = axes.to_laser(ap);
+    let mut cx = shown.x * f;
+    let mut cy = shown.y * f;
     let mut w = bb.width() * f;
     let mut h = bb.height() * f;
     let (ocx, ocy, ow, oh) = (cx, cy, w, h);
@@ -526,7 +547,8 @@ fn properties(ui: &mut Ui, app: &mut App) {
         }
         if moved {
             let now_at = anchor_of(&app.selection_box());
-            crate::ops::transform_selection(&mut app.doc, &sel, Xform::translate(cx / f - now_at.x, cy / f - now_at.y));
+            let to = axes.to_bed(p2(cx / f, cy / f));
+            crate::ops::transform_selection(&mut app.doc, &sel, Xform::translate(to.x - now_at.x, to.y - now_at.y));
         }
         app.touch();
     }
@@ -731,6 +753,17 @@ fn properties(ui: &mut Ui, app: &mut App) {
             if drop_path {
                 style.path = None;
                 redraw = true;
+            }
+            // bent with the Warp tool: still text, the warp is redone as it changes
+            if let Some(kind) = style.warp.as_ref().map(|w| w.kind) {
+                ui.horizontal(|ui| {
+                    ui.label(format!("Warp: {}", kind.label()));
+                    if ui.button("Remove warp").on_hover_text("Put the text back straight").clicked() {
+                        style.warp = None;
+                        redraw = true;
+                    }
+                });
+                ui.label(RichText::new("To change the warp, choose Warp (Modify tab) with this text selected.").size(11.0).weak());
             }
             if redraw {
                 *backup = None;
@@ -982,6 +1015,9 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
     #[cfg(target_arch = "wasm32")]
     if !crate::laser_web::supported() {
         ui.colored_label(Color32::from_rgb(230, 150, 60), "This browser has no Web Serial: connect from Chrome or Edge on a computer.");
+    } else {
+        ui.colored_label(Color32::from_rgb(230, 150, 60), "Experimental: controlling a laser from the browser is new and little tested. Stay with the laser and keep its emergency stop or power switch within reach.")
+            .on_hover_text("If this tab is closed or reloaded, the browser crashes, or the computer goes to sleep during a job, the laser stops getting commands and may stop with the beam still on. Keep the tab open and the computer awake until the job ends, and be ready to switch the laser off. For long jobs, the desktop app is the safer choice.");
     }
     ui.horizontal(|ui| {
         ui.label("Baud");
@@ -1007,7 +1043,7 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
         ui.painter().circle_filled(r.center(), 5.0, state_color);
-        ui.label(RichText::new(format!("{}   X {:.2}  Y {:.2}", app.laser.state, app.laser.pos.0, app.laser.pos.1)).color(state_color));
+        ui.label(RichText::new(format!("{}   X {:.2}  Y {:.2}", app.laser.state, app.laser.reported.0, app.laser.reported.1)).color(state_color));
     });
     let (sent, total) = app.laser.progress;
     let now = ui.input(|i| i.time);
@@ -1100,9 +1136,10 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
         if ui.button("Set origin here").on_hover_text("G92 X0 Y0: jobs start from where the head is now. BurnCraft still keeps them on the bed if the laser was homed first.").clicked() {
             app.set_origin_here(ui.input(|i| i.time));
         }
-        if app.laser.origin != Some((0.0, 0.0)) && ui.button("Clear origin").on_hover_text("G92.1: back to the bed's own 0,0").clicked() {
+        if app.laser.g92 && ui.button("Clear origin").on_hover_text("G92.1: back to the laser's own zero (Settings → Laser → Origin)").clicked() {
             app.laser.send(Cmd::Send(vec!["G92.1".into()]));
             app.laser.origin = Some((0.0, 0.0));
+            app.laser.g92 = false;
         }
         if ui.button("Unlock").on_hover_text("$X — clear an alarm").clicked() {
             app.laser.send(Cmd::Send(vec!["$X".into()]));
@@ -1213,12 +1250,14 @@ pub fn bottom_bar(ui: &mut Ui, app: &mut App) {
                 app.settings.snap_grid = sg;
             }
             let mut sp = app.settings.snap_points;
-            if ui.toggle_value(&mut sp, "Smart guides").on_hover_text("Snap to endpoints, midpoints and centres; line up horizontally/vertically with points you rest on; parallel/perpendicular to lines you rest on").changed() {
+            if ui.toggle_value(&mut sp, "Smart guides").on_hover_text("Snap to endpoints, midpoints and centers; line up horizontally/vertically with points you rest on; parallel/perpendicular to lines you rest on").changed() {
                 app.settings.snap_points = sp;
             }
             ui.label(RichText::new(format!("{:.0}%", app.view.zoom / 3.78 * 100.0)).color(col.weak)).on_hover_text("Zoom (100% ≈ real size on a 96 DPI screen)");
             let u = app.settings.units;
             if let Some(w) = app.canvas.hover_world {
+                // counted from the laser's zero (Settings → Laser → Origin)
+                let w = crate::gcode::Axes::of(&app.settings.device, false).to_laser(w);
                 ui.label(RichText::new(format!("X {:>8.2}  Y {:>8.2} {}", w.x * u.factor(), w.y * u.factor(), u.suffix())).monospace().color(col.weak));
             }
         });
@@ -1416,7 +1455,7 @@ fn anchor_picker(ui: &mut Ui, anchor: &mut [u8; 2], what: &str) -> bool {
             }
         }
     }
-    let names = [["bottom-left", "left middle", "top-left"], ["bottom middle", "centre", "top middle"], ["bottom-right", "right middle", "top-right"]];
+    let names = [["bottom-left", "left middle", "top-left"], ["bottom middle", "center", "top middle"], ["bottom-right", "right middle", "top-right"]];
     resp.on_hover_text(format!("{}. Click a dot to change.", what.replace("{}", names[anchor[0] as usize][anchor[1] as usize])));
     changed
 }

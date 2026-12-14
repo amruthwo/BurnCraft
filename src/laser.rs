@@ -36,7 +36,15 @@ pub struct Laser {
     rx: Receiver<Event>,
     pub connected: bool,
     pub state: String,
+    /// Where the head is on the bed (`machine_pos`), or from the work origin; see `Event::Status` below.
     pub pos: (f64, f64),
+    /// The position as the laser reported it, in its own numbers (shown in the Laser panel).
+    pub reported: (f64, f64),
+    /// How the laser counts (Settings → Laser → Origin), kept up to date by the app: reported positions are
+    /// turned back into bed positions with it.
+    pub axes: crate::gcode::Axes,
+    /// "Set origin here" (G92) is in effect: the laser counts from where the head was, not from its zero.
+    pub g92: bool,
     pub console: VecDeque<String>,
     pub progress: (usize, usize),
     /// Home ($H) has been sent since connecting, so positions can be trusted.
@@ -46,7 +54,7 @@ pub struct Laser {
     /// Where the work origin (0, 0) is on the bed: (0, 0) unless "Set origin here" moved it; None when it was
     /// moved before the position was known (not homed), so the bed check can't be exact.
     pub origin: Option<(f64, f64)>,
-    /// The last position reported was the machine's own (MPos).
+    /// `pos` is a bed position (true), or (after "Set origin here") a distance from the work origin.
     pub machine_pos: bool,
 }
 
@@ -67,7 +75,7 @@ impl Laser {
         };
         #[cfg(target_arch = "wasm32")]
         crate::laser_web::start();
-        Laser { connected: false, state: "Not connected".into(), pos: (0.0, 0.0), console: VecDeque::new(), progress: (0, 0), homed: false, home_warned: false, origin: Some((0.0, 0.0)), machine_pos: true, #[cfg(not(target_arch = "wasm32"))] tx, #[cfg(not(target_arch = "wasm32"))] rx }
+        Laser { connected: false, state: "Not connected".into(), pos: (0.0, 0.0), console: VecDeque::new(), progress: (0, 0), homed: false, home_warned: false, origin: Some((0.0, 0.0)), machine_pos: true, reported: (0.0, 0.0), axes: Default::default(), g92: false, #[cfg(not(target_arch = "wasm32"))] tx, #[cfg(not(target_arch = "wasm32"))] rx }
     }
 
     pub fn send(&self, c: Cmd) {
@@ -100,13 +108,14 @@ impl Laser {
         changed
     }
 
-    fn apply(&mut self, e: Event) {
+    pub(crate) fn apply(&mut self, e: Event) {
         match e {
             Event::Connected(p) => {
                 self.connected = true;
                 self.homed = false;
                 self.home_warned = false;
                 self.origin = Some((0.0, 0.0));
+                self.g92 = false;
                 self.state = "Connected".into();
                 self.log(format!("Connected to {p}"));
             }
@@ -118,8 +127,13 @@ impl Laser {
             Event::Line(l) => self.log(l),
             Event::Status { state, x, y, machine } => {
                 self.state = state;
-                self.pos = (x, y);
-                self.machine_pos = machine;
+                self.reported = (x, y);
+                // the machine's own position (MPos), or a work position while no G92 offset is in effect,
+                // counts from the laser's zero: a bed position. After G92 it counts from the work origin.
+                let p = crate::geom::p2(x, y);
+                let (q, bed) = if machine || !self.g92 { (self.axes.to_bed(p), true) } else { (self.axes.from_here().to_bed(p), false) };
+                self.pos = (q.x, q.y);
+                self.machine_pos = bed;
             }
             Event::Progress { sent, total } => self.progress = (sent, total),
         }
@@ -308,6 +322,24 @@ pub fn parse_status(line: &str) -> Option<Event> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reported_positions_become_bed_positions() {
+        use crate::gcode::{Axes, Device};
+        let mut l = super::Laser::new();
+        l.axes = Axes::of(&Device { width: 300.0, height: 200.0, origin: [1, 1], ..Device::default() }, false);
+        // the center is (0, 0): the laser at X 100 Y 0 is 250, 100 on the bed
+        l.apply(super::Event::Status { state: "Idle".into(), x: 100.0, y: 0.0, machine: true });
+        assert_eq!((l.pos, l.machine_pos, l.reported), ((250.0, 100.0), true, (100.0, 0.0)));
+        // a work position without G92 counts from the same zero
+        l.apply(super::Event::Status { state: "Idle".into(), x: -150.0, y: -100.0, machine: false });
+        assert_eq!((l.pos, l.machine_pos), ((0.0, 0.0), true));
+        // after G92 it's a distance from the work origin, turned the bed's way
+        l.axes = Axes::of(&Device { width: 300.0, height: 200.0, origin: [2, 0], ..Device::default() }, false);
+        l.g92 = true;
+        l.apply(super::Event::Status { state: "Idle".into(), x: 10.0, y: 5.0, machine: false });
+        assert_eq!((l.pos, l.machine_pos), ((-10.0, 5.0), false));
+    }
+
     #[test]
     fn status() {
         match super::parse_status("<Run|MPos:10.5,20.25,0.000|FS:500,0>") {

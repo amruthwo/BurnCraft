@@ -199,7 +199,7 @@ impl Controller {
     }
 }
 
-/// Cut optimisation options and their defaults (the same out-of-the-box choices as LightBurn's Optimization
+/// Cut optimization options and their defaults (the same out-of-the-box choices as LightBurn's Optimization
 /// Settings): order by layer first, then by priority; grouping off; inner shapes before outer; reduce travel on;
 /// allow reversing on; optimal entry point off; remove overlaps off (overlap distance 0.1 mm); hide backlash off.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -229,6 +229,9 @@ pub struct Device {
     pub name: String,
     pub width: f64,
     pub height: f64,
+    /// Where the laser's (0, 0) is (Settings → Laser → Origin): [x, y], each 0 = left / front, 1 = middle,
+    /// 2 = right / rear. Front-left [0, 0], the center [1, 1] or another corner. See `Axes`.
+    pub origin: [u8; 2],
     /// Highest S value the controller accepts (GRBL $30). Default 1000.
     pub s_max: f64,
     pub rapid_speed: f64,
@@ -245,7 +248,7 @@ pub struct Device {
 
 impl Default for Device {
     fn default() -> Self {
-        Device { controller: Controller::Grbl, ip: String::new(), opt: CutOptimize::default(), name: "GRBL laser".into(), width: LBDEV_DEFAULT_WIDTH, height: LBDEV_DEFAULT_HEIGHT, s_max: 1000.0, rapid_speed: 100.0, baud: 115200, port: String::new(), dynamic_power: true, board: "M2".into(), galvo: Default::default(), rotary: Default::default() }
+        Device { controller: Controller::Grbl, ip: String::new(), opt: CutOptimize::default(), name: "GRBL laser".into(), width: LBDEV_DEFAULT_WIDTH, height: LBDEV_DEFAULT_HEIGHT, origin: [0, 0], s_max: 1000.0, rapid_speed: 100.0, baud: 115200, port: String::new(), dynamic_power: true, board: "M2".into(), galvo: Default::default(), rotary: Default::default() }
     }
 }
 
@@ -348,7 +351,7 @@ impl StartFrom {
 #[serde(default)]
 pub struct JobStart {
     pub from: StartFrom,
-    /// Which point of the job goes to the start point: [0 left, 1 centre, 2 right; 0 bottom, 1 middle, 2 top].
+    /// Which point of the job goes to the start point: [0 left, 1 center, 2 right; 0 bottom, 1 middle, 2 top].
     pub anchor: [u8; 2],
     /// The user origin, in mm on the bed.
     pub user_origin: (f64, f64),
@@ -434,7 +437,7 @@ pub fn to_relative(gcode: &str) -> String {
     out
 }
 
-/// The point of a box that an anchor names ([0 left, 1 centre, 2 right; 0 bottom, 1 middle, 2 top]).
+/// The point of a box that an anchor names ([0 left, 1 center, 2 right; 0 bottom, 1 middle, 2 top]).
 pub fn anchor_point(b: &BBox, anchor: [u8; 2]) -> P2 {
     let k = |lo: f64, hi: f64, a: u8| lo + (hi - lo) * a.min(2) as f64 / 2.0;
     p2(k(b.min.x, b.max.x, anchor[0]), k(b.min.y, b.max.y, anchor[1]))
@@ -1057,6 +1060,189 @@ pub fn check_moves_from(lines: &[String], w: f64, h: f64, check_y: bool, pos: Op
     Ok(())
 }
 
+/// The places the laser's (0, 0) can be: the four corners and the center. Anything else is front-left.
+pub fn valid_origin(o: [u8; 2]) -> [u8; 2] {
+    match o {
+        [0, 0] | [2, 0] | [0, 2] | [2, 2] | [1, 1] => o,
+        _ => [0, 0],
+    }
+}
+
+pub fn origin_name(o: [u8; 2]) -> &'static str {
+    match valid_origin(o) {
+        [2, 0] => "Front right",
+        [0, 2] => "Rear left",
+        [2, 2] => "Rear right",
+        [1, 1] => "Center",
+        _ => "Front left",
+    }
+}
+
+/// How a G-code laser counts. BurnCraft works in bed positions (front-left is 0, 0; Y goes to the rear),
+/// and only turns them into the laser's own numbers as G-code leaves for the laser or a file, and turns
+/// the laser's reported position back. `zero` is the bed point the laser calls (0, 0); a flipped axis counts
+/// the other way (from the right, or from the rear). The default changes nothing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Axes {
+    pub flip_x: bool,
+    pub flip_y: bool,
+    pub zero: P2,
+}
+
+impl Default for Axes {
+    fn default() -> Self {
+        Axes { flip_x: false, flip_y: false, zero: P2::default() }
+    }
+}
+
+impl Axes {
+    /// The laser's axes for this device's Origin. With a rotary on the Y axis, Y is turned by the rotary, so
+    /// it is left as it is.
+    pub fn of(dev: &Device, rotary_y: bool) -> Axes {
+        let o = valid_origin(dev.origin);
+        let at = |k: u8, size: f64| match k {
+            2 => size,
+            1 => size / 2.0,
+            _ => 0.0,
+        };
+        let mut a = Axes { flip_x: o[0] == 2, flip_y: o[1] == 2, zero: p2(at(o[0], dev.width), at(o[1], dev.height)) };
+        if rotary_y {
+            a.flip_y = false;
+            a.zero.y = 0.0;
+        }
+        a
+    }
+    /// The same directions, counted from `zero` = (0, 0): after "Set origin here" (G92) the laser counts
+    /// from where the head was.
+    pub fn from_here(self) -> Axes {
+        Axes { zero: P2::default(), ..self }
+    }
+    pub fn is_plain(&self) -> bool {
+        !self.flip_x && !self.flip_y && self.zero.x == 0.0 && self.zero.y == 0.0
+    }
+    fn sign(flip: bool) -> f64 {
+        if flip {
+            -1.0
+        } else {
+            1.0
+        }
+    }
+    /// A bed position as the laser numbers it.
+    pub fn to_laser(&self, p: P2) -> P2 {
+        p2(Self::sign(self.flip_x) * (p.x - self.zero.x), Self::sign(self.flip_y) * (p.y - self.zero.y))
+    }
+    /// A position the laser reports, on the bed.
+    pub fn to_bed(&self, m: P2) -> P2 {
+        p2(self.zero.x + Self::sign(self.flip_x) * m.x, self.zero.y + Self::sign(self.flip_y) * m.y)
+    }
+}
+
+/// G-code with its X and Y turned into the laser's numbers (`Axes`). Absolute moves (G90) are moved and
+/// flipped; relative ones (G91, a `$J=G91` jog) only flipped. Lines that set coordinates (G92, G10, G28, G30,
+/// G53) and `$` settings are left alone. With the default axes the lines come back unchanged.
+pub fn to_laser_lines(lines: &[String], a: &Axes) -> Vec<String> {
+    if a.is_plain() {
+        return lines.to_vec();
+    }
+    let mut abs = true;
+    lines
+        .iter()
+        .map(|raw| {
+            let (code, comment) = match raw.find(';') {
+                Some(i) => raw.split_at(i),
+                None => (raw.as_str(), ""),
+            };
+            let upper = code.to_ascii_uppercase();
+            let (body_at, jog) = match upper.trim_start().strip_prefix("$J=") {
+                Some(_) => (upper.find("$J=").map(|i| i + 3).unwrap_or(0), true),
+                None if upper.trim_start().starts_with('$') => return raw.clone(),
+                None => (0, false),
+            };
+            let words = g_words(&upper[body_at..]);
+            if words.iter().any(|g| matches!(*g, 92 | 10 | 28 | 30 | 53)) {
+                return raw.clone();
+            }
+            let mut line_abs = if jog { true } else { abs };
+            for g in &words {
+                match g {
+                    90 => line_abs = true,
+                    91 => line_abs = false,
+                    _ => {}
+                }
+            }
+            if !jog {
+                abs = line_abs;
+            }
+            let mut out = String::with_capacity(raw.len());
+            let b = code.as_bytes();
+            let mut i = 0;
+            while i < b.len() {
+                let c = b[i].to_ascii_uppercase();
+                if i >= body_at && (c == b'X' || c == b'Y') {
+                    let start = i + 1;
+                    let mut j = start;
+                    while j < b.len() && (b[j].is_ascii_digit() || matches!(b[j], b'.' | b'-' | b'+')) {
+                        j += 1;
+                    }
+                    if let Ok(v) = code[start..j].parse::<f64>() {
+                        let (flip, zero) = if c == b'X' { (a.flip_x, a.zero.x) } else { (a.flip_y, a.zero.y) };
+                        let v = if line_abs { Axes::sign(flip) * (v - zero) } else { Axes::sign(flip) * v };
+                        out.push(b[i] as char);
+                        out.push_str(&f3(v));
+                        i = j;
+                        continue;
+                    }
+                }
+                // copy one whole character (the line may hold non-ASCII text in a comment-like word)
+                let ch = code[i..].chars().next().unwrap_or(' ');
+                out.push(ch);
+                i += ch.len_utf8();
+            }
+            out.push_str(comment);
+            out
+        })
+        .collect()
+}
+
+/// A whole G-code program in the laser's numbers (unchanged with the default axes).
+pub fn to_laser_gcode(text: &str, a: &Axes) -> String {
+    if a.is_plain() {
+        return text.to_string();
+    }
+    let lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let mut out = to_laser_lines(&lines, a).join("\n");
+    if text.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
+/// The numbers of the G words in a line ("G90 G21" → 90, 21; G92.1 → 92).
+fn g_words(upper: &str) -> Vec<u32> {
+    let b = upper.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'G' {
+            let mut j = i + 1;
+            while j < b.len() && b[j] == b' ' {
+                j += 1;
+            }
+            let s = j;
+            while j < b.len() && b[j].is_ascii_digit() {
+                j += 1;
+            }
+            if let Ok(n) = upper[s..j].parse() {
+                out.push(n);
+            }
+            i = j.max(i + 1);
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
 pub fn bed_box(dev: &Device) -> BBox {
     BBox { min: p2(-1e-6, -1e-6), max: p2(dev.width + 1e-6, dev.height + 1e-6) }
 }
@@ -1312,6 +1498,43 @@ mod lbdev_tests {
 #[cfg(test)]
 mod laser_on_tests {
     use super::*;
+
+    fn lines(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn the_origin_turns_bed_positions_into_the_lasers_numbers() {
+        let mut dev = Device { width: 300.0, height: 200.0, ..Device::default() };
+        // front-left (the default) changes nothing, byte for byte
+        let job = "G90\nG0 X10 Y20\nG1 X15.5 Y20 S500 ; cut\n";
+        assert_eq!(to_laser_gcode(job, &Axes::of(&dev, false)), job);
+        for (o, x, y) in [([2, 0], 290.0, 20.0), ([0, 2], 10.0, 180.0), ([2, 2], 290.0, 180.0), ([1, 1], -140.0, -80.0)] {
+            dev.origin = o;
+            let a = Axes::of(&dev, false);
+            let out = to_laser_lines(&lines(&["G90", "G0 X10 Y20", "G1 X15 S500"]), &a);
+            assert_eq!(out[1], format!("G0 X{} Y{}", fmt_num(x), fmt_num(y)), "{o:?}");
+            // a line with only X moves only X
+            assert!(out[2].starts_with(&format!("G1 X{} S500", fmt_num(if a.flip_x { 285.0 } else { a.to_laser(p2(15.0, 0.0)).x }))), "{o:?} {out:?}");
+            // and back again
+            for p in [p2(0.0, 0.0), p2(300.0, 200.0), p2(12.5, 170.0)] {
+                let b = a.to_bed(a.to_laser(p));
+                assert!(b.dist(p) < 1e-9, "{o:?} {p:?}");
+            }
+        }
+        // rear-right: a jog (relative) is only turned around; settings and G92 aren't touched
+        dev.origin = [2, 2];
+        let a = Axes::of(&dev, false);
+        let out = to_laser_lines(&lines(&["$J=G91 G21 X10.000 Y-5.000 F3000", "G92 X0 Y0", "$$", "G91", "G1 X5 Y5", "G90", "G1 X0 Y0"]), &a);
+        assert_eq!(out, lines(&["$J=G91 G21 X-10 Y5 F3000", "G92 X0 Y0", "$$", "G91", "G1 X-5 Y-5", "G90", "G1 X300 Y200"]));
+        // after Set origin here (G92) the laser counts from the head: only the directions change
+        assert_eq!(to_laser_lines(&lines(&["G1 X10 Y20"]), &a.from_here()), lines(&["G1 X-10 Y-20"]));
+        // a rotary on Y keeps Y as it is
+        let r = Axes::of(&dev, true);
+        assert_eq!(to_laser_lines(&lines(&["G1 X10 Y20"]), &r), lines(&["G1 X290 Y20"]));
+    }
+
+    use super::*;
     #[test]
     fn m4_unless_the_layer_forces_constant_power() {
         let dev = Device::default();
@@ -1426,7 +1649,7 @@ mod laser_on_tests {
     fn start_from_moves_the_job_to_its_start_point() {
         let dev = Device::default();
         let doc = one_rect(50.0, 50.0, 10.0, 10.0);
-        // the job's centre on (100, 80)
+        // the job's center on (100, 80)
         let place = Placement { target: Some(p2(100.0, 80.0)), anchor: [1, 1], end: p2(100.0, 80.0), return_to: Some(p2(100.0, 80.0)), ..Placement::absolute(&dev) };
         let job = build_job_placed(&doc, &dev, None, &place);
         let b = burn_box(&job);
@@ -1490,9 +1713,9 @@ mod laser_on_tests {
         // 3D slice with 4 steps: black gets every step
         let job = build_job(&picture_doc((2, 2), black, 10.0, Dither::Slice3D), &Device::default(), None);
         assert!((job.cut_length - 400.0).abs() < 1e-6, "{}", job.cut_length);
-        // mid grey: half the steps
-        let grey = vec![128, 128, 128, 255].repeat(4);
-        let job = build_job(&picture_doc((2, 2), grey, 10.0, Dither::Slice3D), &Device::default(), None);
+        // mid gray: half the steps
+        let gray = vec![128, 128, 128, 255].repeat(4);
+        let job = build_job(&picture_doc((2, 2), gray, 10.0, Dither::Slice3D), &Device::default(), None);
         assert!((job.cut_length - 200.0).abs() < 1e-6, "{}", job.cut_length);
         // see-through (masked) parts never burn
         let clear = vec![0, 0, 0, 0].repeat(4);

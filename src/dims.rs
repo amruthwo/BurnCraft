@@ -30,7 +30,7 @@ pub enum DimTarget {
 pub enum DimKind {
     /// Measured between `a` and `b` (world).
     Linear,
-    /// Radius about `center`, drawn from the centre to `b`.
+    /// Radius about `center`, drawn from the center to `b`.
     Radius { center: P2 },
     /// Diameter across `a`–`b`.
     Diameter,
@@ -143,7 +143,7 @@ pub fn driving_relation(doc: &Document, target: DimTarget, value: f64) -> Option
     }
 }
 
-/// Circle a cubic segment follows, if it is (close to) a circular arc: (centre, radius).
+/// Circle a cubic segment follows, if it is (close to) a circular arc: (center, radius).
 pub fn arc_of(p0: P2, c0: P2, c1: P2, p1: P2) -> Option<(P2, f64)> {
     let m = cubic_point(p0, c0, c1, p1, 0.5);
     let (ctr, r) = crate::sketch::circle_3pt(p0, m, p1)?;
@@ -317,7 +317,7 @@ pub fn held_keys(doc: &Document, target: DimTarget) -> Vec<crate::relations::Key
             },
             _ => Vec::new(),
         },
-        // a circle's diameter: its centre stays, its radius is set by the driving dimension
+        // a circle's diameter: its center stays, its radius is set by the driving dimension
         DimTarget::Diameter { shape } if matches!(doc.shapes.get(shape).map(|s| &s.kind), Some(ShapeKind::Ellipse { .. })) => doc.shapes.get(shape).map(|s| vec![crate::relations::Key::C(s.id)]).unwrap_or_default(),
         DimTarget::RectW { shape } | DimTarget::RectH { shape } | DimTarget::RectRadius { shape } | DimTarget::Diameter { shape } | DimTarget::BoxW { shape } | DimTarget::BoxH { shape } | DimTarget::Offset { shape } | DimTarget::StarOuter { shape } | DimTarget::StarInner { shape } => all(shape),
         // an angle you type keeps its corner where it is; the other points move so every relation and
@@ -404,7 +404,7 @@ pub fn apply(doc: &mut Document, target: DimTarget, value: f64) -> bool {
             let ShapeKind::Path(pd) = &mut s.kind else { return false };
             let Some(g) = arc_group(pd, &x, prim) else { return false };
             if g.closed {
-                // a whole circle: the value is its diameter; scale the ring about its centre
+                // a whole circle: the value is its diameter; scale the ring about its center
                 let k = value / 2.0 / g.r.max(1e-9);
                 let c = inv.apply(g.center);
                 let ring: std::collections::BTreeSet<usize> = pd.prims[g.first..=g.last].iter().flat_map(|p| [p.a, p.b]).collect();

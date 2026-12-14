@@ -218,7 +218,7 @@ fn parse_primlist(s: &str) -> PrimSpec {
     let mut prims = Vec::new();
     let mut it = t.split(|c: char| c == ' ' || c == 'L' || c == 'B').peekable();
     let _ = &mut it;
-    // tokenise manually so we keep the kind letters
+    // tokenize manually so we keep the kind letters
     let b = t.as_bytes();
     let mut i = 0;
     while i < b.len() {
@@ -312,7 +312,7 @@ fn parse_path_data(n: &Node, shared: &mut Shared) -> Option<PathData> {
     Some(PathData { verts, prims })
 }
 
-const KNOWN_ATTRS: &[&str] = &["Type", "CutIndex", "Locked", "W", "H", "Cr", "Rx", "Ry", "N", "Str", "Font", "Data", "File", "VertID", "PrimID", "Gamma", "Contrast", "Brightness", "Name", "HasBackupPath", "ForceCase", "Weld", "LS", "BcCase", "BcTabs", "BcDither", "BcInvert", "BcHalftone", "BcSlices", "BcCut", "BcTextPath"];
+const KNOWN_ATTRS: &[&str] = &["Type", "CutIndex", "Locked", "W", "H", "Cr", "Rx", "Ry", "N", "Str", "Font", "Data", "File", "VertID", "PrimID", "Gamma", "Contrast", "Brightness", "Name", "HasBackupPath", "ForceCase", "Weld", "LS", "BcCase", "BcTabs", "BcDither", "BcInvert", "BcHalftone", "BcSlices", "BcCut", "BcTextPath", "BcWarp"];
 
 fn parse_shape(n: &Node, shared: &mut Shared, warnings: &mut Vec<String>) -> Option<Shape> {
     let ty = n.attr("Type").unwrap_or("Path");
@@ -361,7 +361,8 @@ fn parse_shape(n: &Node, shared: &mut Shared, warnings: &mut Vec<String>) -> Opt
                 None => TextCase::from_code(f("ForceCase", 0.0) as u8),
             };
             let path = n.attr("BcTextPath").and_then(|t| serde_json::from_str::<TextPath>(t).ok()).and_then(|t| t.sanitized());
-            let style = TextStyle { case, weld: n.attr_bool("Weld").unwrap_or(false), letter_spacing: f("LS", 0.0), variable: n.attr_bool("BcVar").unwrap_or(false), path };
+            let warp = n.attr("BcWarp").and_then(|t| serde_json::from_str::<crate::warp::Warp>(t).ok()).and_then(|w| w.sanitized());
+            let style = TextStyle { case, weld: n.attr_bool("Weld").unwrap_or(false), letter_spacing: f("LS", 0.0), variable: n.attr_bool("BcVar").unwrap_or(false), path, warp };
             ShapeKind::Text { text: n.attr("Str").unwrap_or("").to_string(), font: n.attr("Font").unwrap_or("").to_string(), height: f("H", 10.0), style, backup }
         }
         "Bitmap" => {
@@ -516,6 +517,10 @@ fn shape_node(s: &Shape) -> Node {
             // text along a curve: BurnCraft's own (LightBurn shows the saved outline)
             if let Some(tp) = &style.path {
                 n.set("BcTextPath", serde_json::to_string(tp).unwrap_or_default());
+            }
+            // warped text: BurnCraft's own too (LightBurn shows the saved, bent outline)
+            if let Some(w) = &style.warp {
+                n.set("BcWarp", serde_json::to_string(w).unwrap_or_default());
             }
         }
         ShapeKind::Bitmap { w, h, data, adjust } => {

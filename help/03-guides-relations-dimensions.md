@@ -2,7 +2,7 @@
 
 ## Smart guides
 
-While drawing, BurnCraft snaps to endpoints, midpoints, centres, quadrants, 45° points, crossings and the grid, within 10 pixels of an object. Green guides show when a point lines up horizontally or vertically with the previous point or with a point you rested on, or runs parallel or perpendicular to a line you rested on. Turn snapping on or off with **Smart guides** and **Grid snap** in the bottom bar.
+While drawing, BurnCraft snaps to endpoints, midpoints, centers, quadrants, 45° points, crossings and the grid, within 10 pixels of an object. Green guides show when a point lines up horizontally or vertically with the previous point or with a point you rested on, or runs parallel or perpendicular to a line you rested on. Turn snapping on or off with **Smart guides** and **Grid snap** in the bottom bar.
 
 ## Relations
 

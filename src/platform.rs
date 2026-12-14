@@ -144,7 +144,7 @@ pub fn png_bytes(w: u32, h: u32, rgba: Vec<u8>) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// The picture on the clipboard as raw pixels (width, height, RGBA), to recognise BurnCraft's own.
+/// The picture on the clipboard as raw pixels (width, height, RGBA), to recognize BurnCraft's own.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn clipboard_image_raw() -> Option<(usize, usize, Vec<u8>)> {
     let img = with_clipboard(|cb| cb.get_image().ok())?;

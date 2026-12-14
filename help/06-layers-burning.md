@@ -2,7 +2,7 @@
 
 ## Layers
 
-Each palette colour is a layer with its own settings (Layers panel):
+Each palette color is a layer with its own settings (Layers panel):
 
 - **Mode**: Line (follow outlines), Fill (scan back and forth), Fill + Line, Offset Fill, Image.
 - **Speed** (mm/s), **Max / Min power** (%), **Passes**, **Line interval** for fills, scan angle, cross-hatch, bi-directional.
@@ -12,11 +12,22 @@ Each palette colour is a layer with its own settings (Layers panel):
 - **Kerf offset** (cut layers): the laser cuts away a thin line of material, so parts come out slightly small and holes slightly big. The kerf offset moves cuts outward on outer edges and inward on holes. Measure the width of a test cut and use half of it. A negative value does the opposite (for inlays).
 - **Tabs** (cut layers): short places the laser skips so parts stay in the sheet until you snap them out. Choose a number of tabs per shape or one every so many mm, and the tab width. **Skip holes** leaves shapes inside other shapes without tabs, so their scrap falls out.
 - **Burn** and **Show** switch a layer's output and visibility. T1 and T2 are tool layers and never burn (T2 holds construction lines).
-- **Save Layer Defaults** keeps your settings for new projects.
+
+## Color defaults
+
+Each color in the bottom palette can have its own **default** settings: mode, speed, power, passes and the rest, and a material if the layer is linked to one. A color starts with its default in every new project, and the first time it's used in any project. Change a layer in a project and only that project changes.
+
+- **Default → Use for this color** (under the layer's settings) makes this layer's settings the color's default. Other colors keep theirs.
+- **Default → Reset to default** puts the layer back to its color's default. Hover over either button to see the default.
+- **Save Layer Defaults** (Laser tab) does the same for every color used in the project at once. Colors the project doesn't use keep their defaults.
+- A color without a saved default starts with BurnCraft's own settings.
+
+For example: apply your "Plywood 3 mm cut" material to the red layer and press **Use for this color**. From then on, red starts as that cut in every project.
+
 
 ## Test & Calibrate
 
-**Test & Calibrate** (Laser tab) makes a labelled test design in a new tab, ready to burn:
+**Test & Calibrate** (Laser tab) makes a labeled test design in a new tab, ready to burn:
 
 - **Power × speed grid**: squares (filled, outlined or a gradient picture), each at its own power (across) and speed (down).
 - **Cut-through ladder**: squares cut at different speeds and numbers of passes. The ones that drop out cut through.
@@ -24,7 +35,7 @@ Each palette colour is a layer with its own settings (Layers panel):
 - **Focus ramp**: a line with a scale. Prop one end of the material up; the thinnest part of the line is in focus.
 - **Kerf and fit**: a kerf gauge (ten strips in a frame) and a row of slots for your material's thickness. Push the strips to one side, measure the gap and type it in the window: it works out the kerf offset and can put it on a layer. The slot that fits snugly shows how much to allow for joints.
 - **Picture modes strip**: the same gradient in every picture mode.
-- **Colour on metal**: squares at different frequencies and pulse widths, for MOPA fiber lasers on stainless steel or titanium.
+- **Color on metal**: squares at different frequencies and pulse widths, for MOPA fiber lasers on stainless steel or titanium.
 - **Fine detail ladder**: text from 4 mm down to 0.5 mm, holes from 2 mm to 0.2 mm, and line pairs with gaps down to 0.05 mm.
 
 Each square of a test burns with its **own settings** (shown in Properties when you select it), so a whole grid fits on one layer. The labels are on their own layer, burned lightly: check its settings before burning.
@@ -73,12 +84,13 @@ Layers burn in the order of the Layers list, top first: drag a layer by its dott
 
 ## Running a job
 
+- **In the browser** (Chrome or Edge): press **Choose port…** in the Laser panel, pick the laser's USB serial adapter, then **Connect**. Only GRBL-type lasers work this way. **This is experimental:** stay with the laser and keep its emergency stop or power switch within reach. If the tab is closed, the browser crashes or the computer sleeps during a job, the laser stops getting commands and may stop with the beam on. For long jobs, use the desktop app.
 - **G-code lasers**: choose the port and speed in the Laser panel and press **Connect**. **Frame** traces the job outline, **Start** burns, **Pause** and **Stop** control it. The Laser panel shows elapsed and remaining time.
 - **Start from** (Laser panel, G-code lasers) sets where the job goes:
   - **Absolute coordinates**: where it sits on the bed in BurnCraft (the default).
   - **User origin**: the job's anchor point goes to a point you save. Type it, or press **Here** to use the head's position (connect and home first).
   - **Current position**: the job's anchor point goes where the head is now. Frame brings the head back to that point afterwards, so Start still begins there.
-  - **Job anchor** (the nine dots) picks which point of the job that is: a corner, an edge's middle or the centre.
+  - **Job anchor** (the nine dots) picks which point of the job that is: a corner, an edge's middle or the center.
   - BurnCraft still checks that the job stays on the bed. A laser that hasn't been homed doesn't know where its head is on the bed, so with Current position BurnCraft can only check that the job is no bigger than the bed: Frame it first.
 - **Save G-code** writes the job as a file named Project_-_Device_-_Time.gcode. With Current position, the file starts from wherever the head is when it runs.
 - **Ruida** controllers: enter the controller's IP address; Start sends the job over the network, and Save G-code writes an .rd file for a USB stick.

@@ -441,7 +441,7 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, pal: &Pal) {
             dot(0.12, 0.12, 0.06, pal.fg);
         }
         Icon::Start => {
-            // the only "fire" control: a solid triangle in the warning colour, with a spark
+            // the only "fire" control: a solid triangle in the warning color, with a spark
             let fire = Color32::from_rgb(235, 90, 35);
             closed(&[(0.24, 0.14), (0.8, 0.5), (0.24, 0.86)], fire, Stroke::new(w, fire));
             line(&[(0.86, 0.12), (0.94, 0.04)], Stroke::new(w * 0.8, fire));

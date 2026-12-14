@@ -3,12 +3,12 @@
 use crate::geom::*;
 use std::sync::Arc;
 
-/// The 30 layer colours from LightBurn's palette.json (ARGB without alpha).
+/// The 30 layer colors from LightBurn's palette.json (ARGB without alpha).
 pub const PALETTE: [u32; 30] = [
     0x000000, 0x0000FF, 0xFF0000, 0x00E000, 0xD0D000, 0xFF8000, 0x00E0E0, 0xFF00FF, 0xB4B4B4, 0x0000A0, 0xA00000, 0x00A000, 0xA0A000, 0xC08000, 0x00A0FF,
     0xA000A0, 0x808080, 0x7D87B9, 0xBB7784, 0x4A6FE3, 0xD33F6A, 0x8CD78C, 0xF0B98D, 0xF6C4E1, 0xFA9ED4, 0x500A78, 0xB45A00, 0x004754, 0x86FA88, 0xFFDB66,
 ];
-/// Colour layers C00..C29; index 30 and 31 are the tool layers T1 and T2.
+/// Color layers C00..C29; index 30 and 31 are the tool layers T1 and T2.
 pub const COLOR_LAYERS: usize = 30;
 /// Construction lines live on tool layer T2: shown dashed, used for sketching, snaps and relations, never burned.
 pub const CONSTRUCTION_LAYER: usize = COLOR_LAYERS + 1;
@@ -241,7 +241,7 @@ impl CutSetting {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vert {
     pub p: P2,
-    /// Outgoing control point (towards the next vertex).
+    /// Outgoing control point (toward the next vertex).
     pub c0: Option<P2>,
     /// Incoming control point (from the previous vertex).
     pub c1: Option<P2>,
@@ -598,17 +598,19 @@ pub struct TextStyle {
     pub variable: bool,
     /// Along a curve or around a circle.
     pub path: Option<TextPath>,
+    /// Bent with the Warp tool (handle offsets in the text's own mm), redone whenever the text changes.
+    pub warp: Option<crate::warp::Warp>,
 }
 
 #[derive(Clone, Debug)]
 pub enum ShapeKind {
     Path(PathData),
-    /// Centred on the local origin.
+    /// Centered on the local origin.
     Rect { w: f64, h: f64, cr: f64 },
     Ellipse { rx: f64, ry: f64 },
     Polygon { n: u32, rx: f64, ry: f64 },
     Text { text: String, font: String, height: f64, style: TextStyle, backup: Option<PathData> },
-    /// Centred on the local origin, w × h in mm.
+    /// Centered on the local origin, w × h in mm.
     Bitmap { w: f64, h: f64, data: BitmapData, adjust: ImageAdjust },
     Group(Vec<Shape>),
 }
@@ -697,9 +699,15 @@ impl Shape {
                 vec![pts]
             }
             ShapeKind::Text { backup, text, height, font, style } => match backup {
+                // an outline saved in a file already has any warp in it
                 Some(b) => b.flatten(tol),
-                None if style.variable => crate::text::text_outline(&crate::vartext::resolve(text), font, *height, style, tol),
-                None => crate::text::text_outline(text, font, *height, style, tol),
+                None => {
+                    let lines = if style.variable { crate::text::text_outline(&crate::vartext::resolve(text), font, *height, style, tol) } else { crate::text::text_outline(text, font, *height, style, tol) };
+                    match &style.warp {
+                        Some(w) => crate::warp::bend(lines, w, tol),
+                        None => lines,
+                    }
+                }
             },
             ShapeKind::Bitmap { w, h, .. } => {
                 let (hw, hh) = (w / 2.0, h / 2.0);

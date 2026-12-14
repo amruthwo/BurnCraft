@@ -24,7 +24,7 @@ pub fn flip(doc: &mut Document, sel: &[usize], horizontal: bool) {
     transform_selection(doc, sel, Xform::about(c, t));
 }
 
-/// Rotate around a point of the selection's box ([0 left, 1 centre, 2 right; 0 bottom … 2 top]).
+/// Rotate around a point of the selection's box ([0 left, 1 center, 2 right; 0 bottom … 2 top]).
 pub fn rotate_about(doc: &mut Document, sel: &[usize], deg: f64, about: [u8; 2]) {
     let c = crate::gcode::anchor_point(&selection_bbox(doc, sel), about);
     transform_selection(doc, sel, Xform::about(c, Xform::rotate(deg.to_radians())));
@@ -398,7 +398,7 @@ pub fn grow(rings: &[Vec<P2>], d: f64) -> Vec<Vec<P2>> {
 }
 
 /// Kerf offset for cutting: closed outlines (holes found by nesting) grow by `d` with round corners, the path
-/// a round beam's centre follows. A negative `d` shrinks them.
+/// a round beam's center follows. A negative `d` shrinks them.
 ///
 /// Each part (an outline with the holes wholly inside it) is offset on its own, so parts that overlap or
 /// touch are still cut in full rather than merged.
@@ -432,7 +432,7 @@ fn buffer(mp: &MultiPolygon<f64>, d: f64, join: OffsetJoin) -> MultiPolygon<f64>
         OffsetJoin::Round => style,
         OffsetJoin::Bevel => style.line_join(LineJoin::Bevel),
         // geo takes the sharpest corner angle that still gets a pointed corner (in radians), not a length
-        // ratio: a miter limit of 4 (the usual) means corners sharper than 2·asin(1/4) ≈ 29° are bevelled
+        // ratio: a miter limit of 4 (the usual) means corners sharper than 2·asin(1/4) ≈ 29° are beveled
         OffsetJoin::Corner => style.line_join(LineJoin::Miter(2.0 * (1.0f64 / MITER_LIMIT).asin())),
     };
     mp.buffer_with_style(style)
@@ -443,7 +443,7 @@ fn offset_rings(s: &Shape, o: &OffsetOpts) -> Vec<Vec<P2>> {
     offset_lines(s, &OffsetOpts { optimize: false, ..*o })
 }
 
-/// A circle shape (ellipse with equal radii under the transform): centre and radius in parent space.
+/// A circle shape (ellipse with equal radii under the transform): center and radius in parent space.
 pub fn circle_of(s: &Shape) -> Option<(P2, f64)> {
     let ShapeKind::Ellipse { rx, ry } = s.kind else { return None };
     let (sx, sy) = (p2(s.xform.a, s.xform.b).len(), p2(s.xform.c, s.xform.d).len());

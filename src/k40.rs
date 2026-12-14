@@ -3,8 +3,8 @@
 //!
 //! Ported from K40 Whisperer by Scorch (www.scorchworks.com), version 0.68:
 //! - `egv.py` (EGV encoding) and `nano_library.py` (USB packets), GNU GPL v2 or later;
-//! - `LaserSpeed.py` (speed codes), MIT licence.
-//! BurnCraft is GPL-3.0-or-later, which both licences allow.
+//! - `LaserSpeed.py` (speed codes), MIT license.
+//! BurnCraft is GPL-3.0-or-later, which both licenses allow.
 //!
 //! The board steps at 1000 per inch ("mils"). Its home is the back-left corner; a job starts and ends with the
 //! head where it was, and BurnCraft keeps the head at home between jobs. Laser power is set with the knob on

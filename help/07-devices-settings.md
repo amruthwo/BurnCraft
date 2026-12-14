@@ -5,9 +5,12 @@
 Open **Settings** (gear icon, top right):
 
 - **Controller**: G-code controllers (GRBL, GRBL-M3, GRBL-LPC, FluidNC, Smoothieware, Marlin, RepRap/Duet, LinuxCNC, custom G-code), K40 lasers with the M2 Nano board, galvo lasers with an EZCad2 / JCZ board, and Ruida DSP controllers. Trocen, TopWisdom, EZCad3 and BSL galvo controllers are listed but not supported yet.
+- **Origin**: where the laser's (0, 0) is: the front-left corner (the usual), another corner or the center. The cross on the bed, the rulers, the cursor position and the X / Y boxes in Properties count from it. Your design stays where it is on the bed.
+  - **G-code lasers (GRBL and others):** choose the point where your laser says X 0 Y 0 (usually where it homes). Frame, Start, jogging and saved G-code are sent counting from there, and the arrows still move the head the way they point. Check it once: jog a little with the arrows and see that the head goes the same way.
+  - **K40, Ruida and galvo lasers:** only the numbering on screen changes. These lasers keep their own home and coordinates, so jobs burn in the same place as before.
 - **Work area**, **Max S value** (GRBL $30, usually 1000; Marlin 255), travel speed and dynamic power (M4).
 - **Import LightBurn device (.lbdev)**: reads the laser's name, work area and controller from a LightBurn device profile. Opening or dropping an .lbdev file does the same.
-- **Safety:** Frame traces only what Start will burn, and BurnCraft never sends a move outside the work area. Set the work area to your machine's real size. As a second safety net on GRBL lasers, switch on the machine's own soft limits: send `$20=1` in the console, with `$130` and `$131` set to the bed's width and height in mm (homing must be on, `$22=1`). Press **Home** after connecting if your laser has home switches. **Set origin here** (Laser panel) makes jobs start from where the head is; after homing, BurnCraft remembers where that is and still keeps every move on the bed. **Clear origin** goes back to the bed's own corner.
+- **Safety:** Frame traces only what Start will burn, and BurnCraft never sends a move outside the work area. Set the work area to your machine's real size. As a second safety net on GRBL lasers, switch on the machine's own soft limits: send `$20=1` in the console, with `$130` and `$131` set to the bed's width and height in mm (homing must be on, `$22=1`). Press **Home** after connecting if your laser has home switches. **Set origin here** (Laser panel) makes jobs start from where the head is; after homing, BurnCraft remembers where that is and still keeps every move on the bed. **Clear origin** goes back to the laser's own (0, 0) (Settings → **Origin**).
 
 **FreeBSD:** everything works except USB lasers (K40 and galvo), which aren't supported there yet. GRBL over serial, Ruida over the network, and saving G-code or K40 .egv files all work.
 
@@ -65,7 +68,7 @@ Settings → **About BurnCraft** shows the version, how this copy was installed 
 - Cut optimization (see Layers and burning).
 - AI provider for AI Outline.
 - **Replay Welcome Tour** shows the tour again. **Show the welcome window at start** brings back the card you can hide with "Don't show this again".
-- **Use the system title bar**: off (the default), the window's minimise, maximise and close buttons sit on BurnCraft's tab row: drag empty space there to move the window, double-click it to maximise, drag the edges to resize. Turn it on if your desktop handles that badly.
+- **Use the system title bar**: off (the default), the window's minimize, maximize and close buttons sit on BurnCraft's tab row: drag empty space there to move the window, double-click it to maximize, drag the edges to resize. Turn it on if your desktop handles that badly.
 
 ## Keyboard shortcuts
 
@@ -83,9 +86,9 @@ Settings → **About BurnCraft** shows the version, how this copy was installed 
 
 **Export** (Home → Project, Ctrl+Shift+E) saves the design, or just the selection, as:
 
-- **SVG**: for drawing programs and other laser software. Real size, curves, layer colours and pictures.
-- **DXF**: for CAD programs. Millimetres, each layer as a DXF layer in its colour, curves as fine lines. Pictures can't go in a DXF.
-- **PDF**: vector, at real size, with curves, colours and pictures.
+- **SVG**: for drawing programs and other laser software. Real size, curves, layer colors and pictures.
+- **DXF**: for CAD programs. Millimeters, each layer as a DXF layer in its color, curves as fine lines. Pictures can't go in a DXF.
+- **PDF**: vector, at real size, with curves, colors and pictures.
 - **PNG**: a picture at the resolution you choose (300 DPI to start with), on white or see-through.
 - **G-code**: the laser job (the same as Laser → Save G-code).
 

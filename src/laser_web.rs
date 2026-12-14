@@ -17,6 +17,8 @@ thread_local! {
     /// Held while connected: a screen that goes to sleep hides the tab, and a hidden tab slows its timers down.
     static WAKE: RefCell<Option<WakeLockSentinel>> = RefCell::new(None);
     static STARTED: Cell<bool> = Cell::new(false);
+    /// A port is open: only then is the screen kept awake.
+    static LINKED: Cell<bool> = Cell::new(false);
     static CONTEXT: RefCell<Option<egui::Context>> = RefCell::new(None);
 }
 
@@ -111,6 +113,7 @@ async fn driver() {
                     match open_port(baud).await {
                         Ok(o) => {
                             open = Some(o);
+                            LINKED.with(|l| l.set(true));
                             emit(Event::Connected(port_label()));
                             spawn_local(hold_wake_lock());
                         }
@@ -192,24 +195,46 @@ async fn open_port(baud: u32) -> Result<Open, String> {
         let _ = JsFuture::from(port.close()).await;
     }
     JsFuture::from(port.open(&SerialOptions::new(baud))).await.map_err(|e| format!("The browser couldn't open the port at {baud} baud: {}", text(&e)))?;
-    let reader: ReadableStreamDefaultReader = port.readable().get_reader().dyn_into().map_err(|_| "the browser gave no reader for the serial port".to_string())?;
-    let writer = port.writable().get_writer().map_err(|e| format!("the browser gave no writer for the serial port: {}", text(&e)))?;
-    write(&writer, b"\r\n\r\n").await.map_err(|_| "the port didn't take the first bytes".to_string())?;
-    Ok(Open { port, writer, reader })
+    // from here on a failure has to give the port back (its streams unlocked, closed), or every later Connect
+    // finds it "already open" until the page is reloaded
+    let Ok(reader) = port.readable().get_reader().dyn_into::<ReadableStreamDefaultReader>() else {
+        let _ = JsFuture::from(port.close()).await;
+        return Err("the browser gave no reader for the serial port".to_string());
+    };
+    let writer = match port.writable().get_writer() {
+        Ok(w) => w,
+        Err(e) => {
+            let _ = JsFuture::from(reader.cancel()).await;
+            reader.release_lock();
+            let _ = JsFuture::from(port.close()).await;
+            return Err(format!("the browser gave no writer for the serial port: {}", text(&e)));
+        }
+    };
+    let o = Open { port, writer, reader };
+    if write(&o.writer, b"\r\n\r\n").await.is_err() {
+        release(o).await;
+        return Err("the port didn't take the first bytes".to_string());
+    }
+    Ok(o)
 }
 
 async fn close(open: &mut Option<Open>, waiting: &mut Option<js_sys::Promise>) {
     *waiting = None;
-    let Some(o) = open.take() else { return };
-    // a read still waiting for the laser has to be cancelled before the port gives up its streams
-    if JsFuture::from(o.reader.cancel()).await.is_ok() {
-        o.reader.release_lock();
-        o.writer.release_lock();
-        let _ = JsFuture::from(o.port.close()).await;
-    }
+    LINKED.with(|l| l.set(false));
     if let Some(sentinel) = WAKE.with(|w| w.borrow_mut().take()) {
         let _ = JsFuture::from(sentinel.release()).await;
     }
+    let Some(o) = open.take() else { return };
+    release(o).await;
+}
+
+/// Give a port back: cancel a read still waiting for the laser, unlock both streams and close it. Each step
+/// is tried even if one before it failed (after a read error the stream is already errored and cancel fails).
+async fn release(o: Open) {
+    let _ = JsFuture::from(o.reader.cancel()).await;
+    o.reader.release_lock();
+    o.writer.release_lock();
+    let _ = JsFuture::from(o.port.close()).await;
 }
 
 async fn write(writer: &WritableStreamDefaultWriter, bytes: &[u8]) -> Result<(), ()> {
@@ -223,6 +248,11 @@ async fn hold_wake_lock() {
         return;
     }
     if let Ok(sentinel) = JsFuture::from(lock.request(WakeLockType::Screen)).await {
+        // disconnected while the browser was granting it: let it go again
+        if !LINKED.with(|l| l.get()) || WAKE.with(|w| w.borrow().is_some()) {
+            let _ = JsFuture::from(sentinel.release()).await;
+            return;
+        }
         WAKE.with(|w| *w.borrow_mut() = Some(sentinel));
     }
 }
@@ -231,7 +261,7 @@ async fn hold_wake_lock() {
 fn watch_visibility() {
     let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return };
     let cb = Closure::<dyn FnMut()>::new(|| {
-        if visible() && CHOSEN.with(|c| c.borrow().is_some()) {
+        if visible() && LINKED.with(|l| l.get()) {
             spawn_local(hold_wake_lock());
         }
     });

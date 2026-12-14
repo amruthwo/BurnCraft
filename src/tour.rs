@@ -45,7 +45,7 @@ const STEPS: &[Step] = &[
     },
     Step {
         title: "The canvas",
-        body: "This is the laser bed; (0, 0) is the front-left corner. Scroll to zoom, drag with the middle or right mouse button to pan.\n\nWhile you draw, smart guides snap to ends, middles, centres and alignments, and show green guide lines.",
+        body: "This is the laser bed. The cross marks (0, 0): the front-left corner unless you choose another in Settings → Origin. Scroll to zoom, drag with the middle or right mouse button to pan.\n\nWhile you draw, smart guides snap to ends, middles, centers and alignments, and show green guide lines.",
         target: &["canvas"],
         tab: None,
         side: None,
@@ -59,14 +59,14 @@ const STEPS: &[Step] = &[
     },
     Step {
         title: "Layers, Properties and Laser",
-        body: "Layers: each colour has its own mode (line, fill, image), speed, power and passes.\nProperties: exact size, position and angle of the selection.\nLaser: connect to your machine, jog it, frame and start the job.",
+        body: "Layers: each color has its own mode (line, fill, image), speed, power and passes.\nProperties: exact size, position and angle of the selection.\nLaser: connect to your machine, jog it, frame and start the job.",
         target: &["side"],
         tab: None,
         side: Some(SideTab::Layers),
     },
     Step {
-        title: "Colours, snapping and project tabs",
-        body: "Pick a colour to choose the layer for new shapes. Switch smart guides and grid snap, and see the zoom and cursor position.\n\nThe tabs along the bottom hold several projects at once — right-click one to rename, duplicate or close it.",
+        title: "Colors, snapping and project tabs",
+        body: "Pick a color to choose the layer for new shapes. Switch smart guides and grid snap, and see the zoom and cursor position.\n\nThe tabs along the bottom hold several projects at once — right-click one to rename, duplicate or close it.",
         target: &["status"],
         tab: None,
         side: None,

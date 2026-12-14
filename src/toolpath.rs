@@ -104,7 +104,7 @@ pub fn auto_tab_positions(len: f64, t: &Tabs) -> Vec<f64> {
     (0..n).map(|i| (i as f64 + 0.5) * len / n as f64).collect()
 }
 
-/// Cut a closed outline into the pieces that are burned, leaving gaps of `width` mm centred on each tab
+/// Cut a closed outline into the pieces that are burned, leaving gaps of `width` mm centered on each tab
 /// position. The pieces are in order around the outline, starting just after a tab. Returns the outline
 /// whole when there are no tabs.
 pub fn split_at_tabs(l: &[P2], tabs: &[f64], width: f64) -> Vec<Vec<P2>> {

@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 pub enum Ent {
     /// Node `v` of a path.
     Pt { shape: u64, v: usize },
-    /// Centre of a circle (ellipse shape).
+    /// Center of a circle (ellipse shape).
     Center { shape: u64 },
     /// Straight segment between nodes `a` and `b` of a path.
     Line { shape: u64, a: usize, b: usize },
@@ -143,7 +143,7 @@ pub fn make(kind: RelKind, picks: &[Ent]) -> Relation {
         Ent::Line { .. } => 1,
         Ent::Circle { .. } => 2,
     });
-    // a centre picked for "concentric" acts as its circle
+    // a center picked for "concentric" acts as its circle
     if kind == RelKind::Concentric {
         for e in &mut ents {
             if let Ent::Center { shape } = *e {
@@ -200,7 +200,7 @@ pub fn valid(doc: &Document, e: &Ent) -> bool {
     }
 }
 
-/// Points of an entity as variable keys (lines give two, circles their centre).
+/// Points of an entity as variable keys (lines give two, circles their center).
 fn keys(e: &Ent) -> Vec<Key> {
     match *e {
         Ent::Pt { shape, v } => vec![Key::V(shape, v)],
@@ -608,7 +608,7 @@ fn solve_with(doc: &mut Document, fixed: &[Key]) -> f64 {
                 jac[i][j] = (rt[i] - r[i]) / h;
             }
         }
-        // normal equations; the damping also pulls towards the starting sketch (smallest change)
+        // normal equations; the damping also pulls toward the starting sketch (smallest change)
         let mut jtj = vec![vec![0.0; n]; n];
         let mut g = vec![0.0; n];
         for i in 0..m {
@@ -666,7 +666,7 @@ pub fn hold(e: &Ent) -> Vec<Key> {
     k
 }
 
-/// Every key of a top-level shape (all its nodes, or its centre and radius).
+/// Every key of a top-level shape (all its nodes, or its center and radius).
 pub fn shape_keys(doc: &Document, shape_index: usize) -> Vec<Key> {
     let n = match doc.shapes.get(shape_index).map(|s| &s.kind) {
         Some(ShapeKind::Path(pd)) => pd.verts.len(),
@@ -716,7 +716,7 @@ pub fn keys_of(doc: &Document, shape_index: usize, verts: &[usize]) -> Vec<Key> 
 
 // ------------------------------------------------------------------ finding items
 
-/// The relation item nearest `w` within `tol` (world): a node, circle centre, straight segment or circle.
+/// The relation item nearest `w` within `tol` (world): a node, circle center, straight segment or circle.
 pub fn pick(doc: &Document, w: P2, tol: f64) -> Option<Ent> {
     let mut best: Option<(f64, Ent)> = None;
     let mut offer = |d: f64, e: Ent, bias: f64| {
@@ -750,7 +750,7 @@ pub fn pick(doc: &Document, w: P2, tol: f64) -> Option<Ent> {
     best.map(|b| b.1)
 }
 
-/// The item at an exact world point (a node or a circle centre), used to turn snaps into relations.
+/// The item at an exact world point (a node or a circle center), used to turn snaps into relations.
 pub fn ent_at(doc: &Document, p: P2, skip_shape: u64) -> Option<Ent> {
     for s in doc.shapes.iter().rev() {
         if s.id == skip_shape {

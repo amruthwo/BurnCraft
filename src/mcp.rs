@@ -301,7 +301,7 @@ fn tool_list() -> Value {
          "inputSchema":{"type":"object","properties":{
             "project":{"type":"string"},"paths":{"type":"array","items":{"type":"array","items":{"type":"array","items":{"type":"number"}}}},
             "svg_path":{"type":"string","description":"Alternative to paths: SVG path data in mm"},
-            "layer":{"type":"integer","description":"0-29 (colour layer)"}},
+            "layer":{"type":"integer","description":"0-29 (color layer)"}},
           "required":["project"]}},
         {"name":"export_gcode","description":"Write GRBL G-code for a project.",
          "inputSchema":{"type":"object","properties":{"project":{"type":"string"},"output":{"type":"string"}},"required":["project","output"]}}
@@ -380,8 +380,11 @@ fn call_tool(name: &str, a: &Value) -> Value {
             let out = s("output");
             match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| crate::lbrn::load_str(&t)) {
                 Ok(l) => {
-                    let job = crate::gcode::build_job(&l.doc, &crate::settings::Settings::load().device, None);
-                    match std::fs::write(&out, job.gcode) {
+                    let dev = crate::settings::Settings::load().device;
+                    let job = crate::gcode::build_job(&l.doc, &dev, None);
+                    // in the laser's numbers (Settings → Laser → Origin); a rotary isn't used here
+                    let axes = if dev.controller.family() == crate::gcode::Family::GCode { crate::gcode::Axes::of(&dev, false) } else { Default::default() };
+                    match std::fs::write(&out, crate::gcode::to_laser_gcode(&job.gcode, &axes)) {
                         Ok(_) => text_result(format!("wrote {out}; estimated {:.0} s", job.seconds), false),
                         Err(e) => text_result(e.to_string(), true),
                     }

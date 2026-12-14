@@ -3,9 +3,9 @@
 //!
 //! The protocol (12-byte commands, 3072-byte command lists, command numbers, start-up sequence, unit
 //! conversions, correction-file layout and default settings) follows MeerK40t's galvo driver
-//! (`meerk40t/balormk`, MIT licence, Copyright (c) 2021 meerk40t; see THIRD-PARTY-NOTICES.md).
+//! (`meerk40t/balormk`, MIT license, Copyright (c) 2021 meerk40t; see THIRD-PARTY-NOTICES.md).
 //!
-//! The galvo field is 0..=65535 in each direction across the lens's field (e.g. 110 mm), centred at 32768.
+//! The galvo field is 0..=65535 in each direction across the lens's field (e.g. 110 mm), centered at 32768.
 //! BurnCraft's work area is that field, with (0, 0) at its front-left corner.
 
 use crate::gcode::{Device, Job};
@@ -659,7 +659,7 @@ mod tests {
     #[test]
     fn coordinates_follow_meerk40ts_default_orientation() {
         let s = GalvoSettings::default();
-        // the middle of the field is the galvo's centre
+        // the middle of the field is the galvo's center
         assert_eq!(s.to_galvo(p2(55.0, 55.0)), Some((32768, 32768)));
         // default flip-Y + swap: galvo X follows bed Y, galvo Y follows bed X
         assert_eq!(s.to_galvo(p2(0.0, 0.0)), Some((0, 0)));
@@ -691,7 +691,7 @@ mod tests {
         assert_eq!(count(LIST_QSWITCH_PERIOD), 1, "frequency set once");
         assert_eq!(entries.iter().find(|e| e[0] == LIST_QSWITCH_PERIOD).unwrap()[1], 400, "50 kHz fiber → period 400");
         assert_eq!(count(LIST_LASER_ON_DELAY), 1);
-        // the marks stay around the field's centre
+        // the marks stay around the field's center
         for e in entries.iter().filter(|e| e[0] == LIST_MARK_TO) {
             assert!((e[1] as i32 - 32768).abs() < 7000 && (e[2] as i32 - 32768).abs() < 7000);
         }
@@ -723,7 +723,7 @@ mod tests {
         assert!((lens - 65536.0 / 600.0).abs() < 1e-9);
         assert_eq!(t[0], (0x8000 + 3, 0));
         assert_eq!(t[1], (0x8000 + 2, 0x8000 + 1));
-        // float kind, labelled LMC1COR_1.0
+        // float kind, labeled LMC1COR_1.0
         let mut f: Vec<u8> = "LMC1COR_1.0".encode_utf16().flat_map(|c| c.to_le_bytes()).collect();
         f.resize(0x16 + 0x1FA, 0);
         f[0x16 + 2 + 43 * 8..0x16 + 2 + 44 * 8].copy_from_slice(&595.78f64.to_le_bytes());

@@ -170,7 +170,7 @@ struct Footprint {
     w: usize,
     h: usize,
     rows: Vec<Vec<u64>>,
-    /// Cells counted for the used area (centre inside a closed outline).
+    /// Cells counted for the used area (center inside a closed outline).
     area_cells: usize,
     /// The row with the longest stretch of cells: (row, first cell, length). A position can only fit where
     /// the grid has a free stretch at least that long under it.
@@ -258,9 +258,9 @@ fn seg_hits_cell(a: P2, b: P2, x0: f64, y0: f64, x1: f64, y1: f64) -> bool {
     true
 }
 
-/// Cells within `pad` of the outline's edges, and cells whose centre is inside it (`even_odd`: holes stay
+/// Cells within `pad` of the outline's edges, and cells whose center is inside it (`even_odd`: holes stay
 /// empty; otherwise every closed ring is filled solid). The inside test goes row by row (where each row's
-/// centre line crosses the edges), so detailed outlines stay quick.
+/// center line crosses the edges), so detailed outlines stay quick.
 fn rasterize(lines: &[Vec<P2>], even_odd: bool, cell: f64, origin: P2, w: usize, h: usize, pad: f64) -> (Vec<bool>, Vec<bool>) {
     let mut edge = vec![false; w * h];
     let eps = cell * 1e-6 + pad;
@@ -303,7 +303,7 @@ fn rasterize(lines: &[Vec<P2>], even_odd: bool, cell: f64, origin: P2, w: usize,
                 if pair.len() < 2 {
                     break;
                 }
-                // cells whose centre lies between the two crossings
+                // cells whose center lies between the two crossings
                 let i0 = ((pair[0] - origin.x) / cell - 0.5).ceil().max(0.0) as usize;
                 let i1 = ((pair[1] - origin.x) / cell - 0.5).floor();
                 if i1 < 0.0 {
@@ -318,7 +318,7 @@ fn rasterize(lines: &[Vec<P2>], even_odd: bool, cell: f64, origin: P2, w: usize,
     (edge, inside)
 }
 
-/// One way to place a part: rotated / mirrored about its middle, rasterised.
+/// One way to place a part: rotated / mirrored about its middle, rasterized.
 struct Variant {
     angle: f64,
     mirrored: bool,

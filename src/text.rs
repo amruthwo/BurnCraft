@@ -16,7 +16,7 @@ fn default_font() -> Option<&'static FontArc> {
     .as_ref()
 }
 
-/// Outlines for `text` with cap-ish height `height` mm, baseline at y=0, centred horizontally.
+/// Outlines for `text` with cap-ish height `height` mm, baseline at y=0, centered horizontally.
 /// Y axis points up (workspace convention). `font_spec` is a Qt-style font description.
 pub fn text_outline(text: &str, font_spec: &str, height: f64, style: &TextStyle, tol: f64) -> Vec<Vec<P2>> {
     let spec = crate::fonts::FontSpec::parse(font_spec);
@@ -42,7 +42,7 @@ pub fn text_outline(text: &str, font_spec: &str, height: f64, style: &TextStyle,
     let text = if style.path.is_some() { text.lines().collect::<Vec<_>>().join(" ") } else { text };
     for (li, line) in text.lines().enumerate() {
         // where each glyph's middle is along the line (font units, from the line's start)
-        let mut centres: Vec<f64> = Vec::new();
+        let mut centers: Vec<f64> = Vec::new();
         let mut pen = 0.0f64;
         // one entry per glyph so welding can merge them
         let mut glyphs: Vec<Vec<Vec<P2>>> = Vec::new();
@@ -98,7 +98,7 @@ pub fn text_outline(text: &str, font_spec: &str, height: f64, style: &TextStyle,
             }
             glyphs.push(glyph_lines);
             let adv = font.h_advance_unscaled(gid) as f64 + 2.0 * bold_grow;
-            centres.push(pen + adv / 2.0);
+            centers.push(pen + adv / 2.0);
             pen += adv + spacing_units;
             prev = Some(gid);
         }
@@ -113,7 +113,7 @@ pub fn text_outline(text: &str, font_spec: &str, height: f64, style: &TextStyle,
             let cap = height;
             let placed: Vec<Vec<Vec<P2>>> = glyphs
                 .into_iter()
-                .zip(&centres)
+                .zip(&centers)
                 .map(|(g, c)| {
                     let mid = (c - half) * scale;
                     g.into_iter().map(close).map(place).map(|l| l.into_iter().map(|p| along(tp, mid, p2(p.x - mid, p.y), cap)).collect::<Vec<P2>>()).collect()

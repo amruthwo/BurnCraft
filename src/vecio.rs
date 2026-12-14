@@ -1,5 +1,5 @@
 //! Shared pieces for the vector importers (DXF, PDF): loose segments joined into outlines quickly, arcs and
-//! ellipses as Bézier curves, and the CAD colour numbers (ACI) used by DXF.
+//! ellipses as Bézier curves, and the CAD color numbers (ACI) used by DXF.
 
 use crate::geom::*;
 use crate::model::*;
@@ -64,7 +64,7 @@ pub fn bulge_arc(a: P2, b: P2, bulge: f64) -> Vec<Seg> {
     let chord = b - a;
     let half = chord.len() / 2.0;
     let r = half / (theta / 2.0).sin().abs();
-    // centre: from the chord's middle, along its left normal (for a positive bulge under half a turn)
+    // center: from the chord's middle, along its left normal (for a positive bulge under half a turn)
     let mid = (a + b) * 0.5;
     let n = p2(-chord.y, chord.x) * (1.0 / chord.len());
     let h = r * (theta / 2.0).cos().abs();
@@ -144,9 +144,9 @@ pub fn append_chain(pd: &mut PathData, chain: &[Seg], tol: f64) {
     }
 }
 
-// ----------------------------------------------------------------------------------------- CAD colours (ACI)
+// ----------------------------------------------------------------------------------------- CAD colors (ACI)
 
-/// The colour of a CAD colour number (AutoCAD Color Index). Number 7 is "white or black, whichever shows":
+/// The color of a CAD color number (AutoCAD Color Index). Number 7 is "white or black, whichever shows":
 /// black here, as on a light page.
 pub fn aci_rgb(i: u16) -> [u8; 3] {
     match i {
@@ -160,7 +160,7 @@ pub fn aci_rgb(i: u16) -> [u8; 3] {
         8 => [128, 128, 128],
         9 => [192, 192, 192],
         10..=249 => {
-            // 24 hues, each in five shades, alternately full and half colour
+            // 24 hues, each in five shades, alternately full and half color
             let hue = ((i / 10) - 1) as f64 * 15.0;
             let j = i % 10;
             let v = [255.0, 165.0, 127.0, 76.0, 38.0][(j / 2) as usize];
@@ -190,7 +190,7 @@ fn hue_rgb(h: f64) -> (f64, f64, f64) {
     }
 }
 
-/// The CAD colour number closest to `rgb` (1–255).
+/// The CAD color number closest to `rgb` (1–255).
 pub fn nearest_aci(rgb: [u8; 3]) -> u16 {
     let d = |a: [u8; 3]| (0..3).map(|k| (a[k] as i32 - rgb[k] as i32).pow(2)).sum::<i32>();
     (1..=255u16).min_by_key(|&i| d(aci_rgb(i))).unwrap_or(7)

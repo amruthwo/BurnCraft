@@ -493,7 +493,7 @@ fn generators_window(ctx: &Context, app: &mut App) {
                 ui.end_row();
                 ui.label("Bore");
                 let max_bore = g::root_diameter(gp) * 0.9;
-                ui.add(u.len(&mut gp.bore, 0.0, max_bore, 0.1)).on_hover_text("The centre hole (0 = none); at most 90% of the gear's root circle");
+                ui.add(u.len(&mut gp.bore, 0.0, max_bore, 0.1)).on_hover_text("The center hole (0 = none); at most 90% of the gear's root circle");
                 ui.end_row();
                 ui.label("");
                 ui.label(RichText::new(format!("Pitch circle {} mm, outside {} mm", crate::geom::fmt_num(gp.module * gp.teeth as f64), crate::geom::fmt_num(gp.module * (gp.teeth as f64 + 2.0)))).size(11.0));
@@ -553,7 +553,7 @@ fn generators_window(ctx: &Context, app: &mut App) {
             GenKind::Puzzle => vec![g::shape(&g::puzzle(&app.gen_puzzle), layer, &format!("Puzzle {} × {}", app.gen_puzzle.cols, app.gen_puzzle.rows))],
         };
         // the hinge and the puzzle fill an area from 0,0: placed over the selection when it's that size; the
-        // rest centred on the bed
+        // rest centered on the bed
         let area = match app.gen_kind {
             GenKind::Hinge => Some((app.gen_hinge.w, app.gen_hinge.h)),
             GenKind::Puzzle => Some((app.gen_puzzle.w, app.gen_puzzle.h)),
@@ -593,7 +593,7 @@ fn generators_window(ctx: &Context, app: &mut App) {
     }
 }
 
-/// The first colour layer nothing is on yet (generated parts get their own layer, so other work keeps its
+/// The first color layer nothing is on yet (generated parts get their own layer, so other work keeps its
 /// settings).
 fn free_layer(app: &App) -> Option<usize> {
     let mut used = std::collections::BTreeSet::new();

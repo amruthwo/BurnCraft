@@ -1,4 +1,4 @@
-//! BurnCraft look: neutral greys with a warm "burn" accent, rounded controls.
+//! BurnCraft look: neutral grays with a warm "burn" accent, rounded controls.
 
 use egui::{Color32, CornerRadius, Stroke};
 

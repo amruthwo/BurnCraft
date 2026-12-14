@@ -22,7 +22,7 @@ pub fn star(points: u32, outer: P2, inner_ratio: f64) -> Vec<P2> {
 /// Star: 2N points at angle 2π·i/(2N), the outer ones on the
 /// ellipse and every other one scaled by `ratio`. With `bulge` > 0 the tips get curve handles along the tangent,
 /// each `bulge · 0.5 · d` long (d = distance to the next tip), and the inner points get handles 0.33 of the way
-/// towards their neighbours' handles.
+/// toward their neighbors' handles.
 #[allow(dead_code)]
 pub const STAR_DEFAULT_POINTS: u32 = 5;
 #[allow(dead_code)]
@@ -254,7 +254,7 @@ pub fn fit_arcs(line: &[P2], tol: f64) -> PathData {
     pd
 }
 
-/// Circle through three points, as (centre, radius).
+/// Circle through three points, as (center, radius).
 pub fn circle_3pt(a: P2, b: P2, c: P2) -> Option<(P2, f64)> {
     let d = 2.0 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
     if d.abs() < 1e-12 {
@@ -363,7 +363,7 @@ pub fn fillet_vertex(pd: &mut PathData, v: usize, f: &Fillet) -> bool {
     let vp = pd.verts[v].p;
     let prev = pd.prims[ip].a;
     let next = pd.prims[op].b;
-    // directions away from the corner, following handles when the neighbours are curves
+    // directions away from the corner, following handles when the neighbors are curves
     let toward = |h: Option<P2>, other: P2| (h.filter(|c| c.dist(vp) > 1e-9).unwrap_or(other) - vp).normalized();
     let u_in = toward(pd.verts[v].c1, pd.verts[prev].p);
     let u_out = toward(pd.verts[v].c0, pd.verts[next].p);
@@ -612,14 +612,14 @@ pub fn stations(line: &[P2], n: usize) -> Vec<(P2, f64)> {
 /// Where a shape is held when it is placed on a curve.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CurveAnchor {
-    Centre,
+    Center,
     /// The bottom middle sits on the curve (like text on a path).
     Bottom,
 }
 
 fn anchor_point(b: &BBox, anchor: CurveAnchor) -> P2 {
     match anchor {
-        CurveAnchor::Centre => b.center(),
+        CurveAnchor::Center => b.center(),
         CurveAnchor::Bottom => p2(b.center().x, b.min.y),
     }
 }
@@ -687,7 +687,7 @@ fn point_dir_at(line: &[P2], d: f64) -> (P2, f64) {
 }
 
 /// Copy Along Path: the copies start from
-/// the point of the path nearest the selection's centre and keep the selection's
+/// the point of the path nearest the selection's center and keep the selection's
 /// offset from it. With a count, the spacing is length ÷ copies on a closed path and length ÷ (copies − 1) on an
 /// open one; with a spacing, the count is ⌊length ÷ spacing⌋ + 1. A closed path stops half a step before
 /// coming round again, an open one at its end. Rotate turns each copy by how much the path has turned since

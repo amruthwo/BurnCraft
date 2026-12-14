@@ -1,5 +1,5 @@
 //! Drawing shapes into a picture (with `tiny-skia`): for PNG export and Copy as Picture. Outlines are drawn
-//! in their layer colours, shapes on fill layers are filled, and pictures are drawn as they are.
+//! in their layer colors, shapes on fill layers are filled, and pictures are drawn as they are.
 
 use crate::geom::*;
 use crate::model::*;
@@ -28,7 +28,7 @@ pub fn render(shapes: &[Shape], frame: BBox, dpi: f64, white: bool, fill: &dyn F
     for sh in shapes {
         draw(&mut pm, sh, Xform::IDENTITY, &to, s, line_w, fill);
     }
-    // back to straight (not premultiplied) colours
+    // back to straight (not premultiplied) colors
     let mut rgba = pm.take();
     for px in rgba.chunks_exact_mut(4) {
         let a = px[3] as u32;
@@ -128,7 +128,7 @@ fn draw(pm: &mut Pixmap, s: &Shape, parent: Xform, to: &dyn Fn(P2) -> P2, scale:
     }
 }
 
-/// A short fingerprint of a picture (size and a sample of its colours), to recognise our own on the
+/// A short fingerprint of a picture (size and a sample of its colors), to recognize our own on the
 /// clipboard even if the system changed it slightly on the way.
 pub fn fingerprint(w: usize, h: usize, rgba: &[u8]) -> u64 {
     let mut hsh: u64 = (w as u64) << 32 ^ h as u64;
@@ -137,7 +137,7 @@ pub fn fingerprint(w: usize, h: usize, rgba: &[u8]) -> u64 {
     let mut i = 0;
     while i < n && i * 4 + 2 < rgba.len() {
         for c in 0..3 {
-            // coarse, so small colour changes on the way don't matter
+            // coarse, so small color changes on the way don't matter
             hsh = hsh.wrapping_mul(1_099_511_628_211) ^ (rgba[i * 4 + c] >> 4) as u64;
         }
         i += step;
@@ -163,7 +163,7 @@ mod tests {
         let at = |x: u32, y: u32| &px[((y * w + x) * 4) as usize..((y * w + x) * 4 + 3) as usize];
         assert_eq!(at(10, 10), [255, 255, 255], "inside the outline-only square: white");
         assert_eq!(at(1, 1), [255, 255, 255]);
-        assert_eq!(at(30, 10), layer_rgb(2), "inside the filled square: its colour");
+        assert_eq!(at(30, 10), layer_rgb(2), "inside the filled square: its color");
         let edge = at(5, 10);
         assert!(edge != [255, 255, 255], "the outline is drawn");
         // transparent background

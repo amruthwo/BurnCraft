@@ -39,19 +39,19 @@ with **Preview** and **Frame** at low power before burning it for real.
 * Its own project files (`.burn`: everything kept, pictures stored as real files, a preview picture), and
   LightBurn projects (opens and saves `.lbrn2`, reads older `.lbrn`).
 * SVG: import or drop `.svg` files, or paste SVG from a drawing program or browser, keeping sizes, curves,
-  transforms and embedded pictures, with each colour on its matching layer. Copy puts the selection on the
+  transforms and embedded pictures, with each color on its matching layer. Copy puts the selection on the
   clipboard as SVG for other programs; Copy as Picture copies it as an image for documents and chats.
-* DXF (lines, polylines with arcs, arcs, circles, ellipses, splines, nested blocks, units and colours) and
-  vector PDF (paths, curves, colours and embedded pictures, from the page you choose) import, by Import, drag
+* DXF (lines, polylines with arcs, arcs, circles, ellipses, splines, nested blocks, units and colors) and
+  vector PDF (paths, curves, colors and embedded pictures, from the page you choose) import, by Import, drag
   and drop, or pasting files copied in the file manager. Text is left out with a note; DWG isn't supported.
 * Export the design or the selection as SVG, DXF, PDF, PNG (choose the DPI) or G-code.
-* Tabbed ribbon (Home, Sketch, Modify, Arrange, Image, Laser, View) with large labelled icons, a quick-access
+* Tabbed ribbon (Home, Sketch, Modify, Arrange, Image, Laser, View) with large labeled icons, a quick-access
   bar you can drag any tool onto (12 slots + overflow), and a tool options bar.
 * CAD-style navigation: scroll to zoom at the cursor, middle- or right-drag to pan, window selection
   left-to-right and crossing selection right-to-left, `S` / `Ctrl+K` command search.
 * Every command has a changeable shortcut (CAD preset or LightBurn preset), conflict warnings, import/export.
 * Project tabs along the bottom (Onshape-style); copy and paste between tabs; layer settings can be saved as defaults.
-* Sketch: line (Shift = 15° angles), pen/curve, 3-point / centre / tangent arcs, rectangle (rounded), ellipse,
+* Sketch: line (Shift = 15° angles), pen/curve, 3-point / center / tangent arcs, rectangle (rounded), ellipse,
   polygon (rounded), star, text with installed system fonts (bold, italic, case, spacing, weld), QR / Data Matrix /
   Code 128 / EAN-13 / UPC-A / Code 39 barcodes, trim, fillet (round or conic) and chamfer (equal, two distances,
   distance + angle), measure.
@@ -76,7 +76,7 @@ with **Preview** and **Frame** at low power before burning it for real.
   files, red-pointer framing (not yet tested on a real machine). Ruida DSP controllers: save `.rd` files or send
   jobs over the network. Shapes outside the bed are left out.
 * Test & Calibrate: power × speed grids, cut-through ladders, line interval, focus ramp, kerf and fit, picture
-  modes, colour on metal (MOPA) and fine detail tests, each square with its own settings; a material library to
+  modes, color on metal (MOPA) and fine detail tests, each square with its own settings; a material library to
   save the settings that worked, apply them to layers and share them as a file.
 * Text on a path or around a circle (still editable), warps (arch, arc, bulge, wave, rise, fisheye, perspective,
   mesh) with live handles, skew, rotate around a chosen point, bolden / thin, and stencil bridges.
@@ -117,6 +117,10 @@ them on the page), and saving or exporting downloads the file. Settings are kept
 a GRBL laser can be connected over Web Serial (Laser panel → Choose port); it can't use USB lasers (K40, galvo), a
 camera or make AI outlines, so use the desktop app for those.
 
+> **Laser control in the browser is experimental.** It's new and little tested. Stay with the laser and keep its
+> emergency stop or power switch within reach. If the tab is closed, the browser crashes or the computer sleeps
+> mid-job, the laser stops getting commands and may stop with the beam on. For long jobs, use the desktop app.
+
 The installers aren't code-signed. On **Windows**, SmartScreen may warn you: choose *More info → Run anyway*.
 On **macOS**, right-click the app and choose *Open* the first time.
 
@@ -139,7 +143,7 @@ burncraft --vectorize picture.png picture.svg
 burncraft --screenshot out.png
 ```
 
-## Licence
+## License
 
 BurnCraft is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
 License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any
@@ -150,8 +154,10 @@ later version. See [LICENSE](LICENSE).
 - K40 / M2 Nano support is ported from [K40 Whisperer](https://www.scorchworks.com/K40whisperer/k40whisperer.html)
   by Scorch (GNU GPL v2 or later; its speed-code library is MIT licensed).
 - Galvo (JCZ / LMC board) support and the EZCad2 file layout follow the open-source
-  [MeerK40t](https://github.com/meerk40t/meerk40t) project (MIT licence).
-- Their licence notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+  [MeerK40t](https://github.com/meerk40t/meerk40t) project (MIT license).
+- Their license notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+- Contributors: [@0xF1o](https://github.com/0xF1o) (GRBL lasers over Web Serial in the browser) and
+  [@3ddruck12](https://github.com/3ddruck12) (the machine origin setting's idea and design). Thank you!
 - SVG files are read with [usvg](https://github.com/linebender/resvg) (MIT / Apache-2.0).
 - PDF files are read and written with [lopdf](https://github.com/J-F-Liu/lopdf) (MIT), `.burn` files use
   [zip](https://github.com/zip-rs/zip2) (MIT), and PNG export draws with

@@ -1,4 +1,4 @@
-//! Test & Calibrate: labelled test designs, ready to burn. Each cell of a test burns with its own settings
+//! Test & Calibrate: labeled test designs, ready to burn. Each cell of a test burns with its own settings
 //! (a `CutOverride` on the shape), so one layer can hold a whole grid of speeds and powers.
 
 use crate::geom::*;
@@ -28,7 +28,7 @@ impl TestKind {
             TestKind::Focus => "Focus ramp",
             TestKind::KerfFit => "Kerf and fit",
             TestKind::Dither => "Picture modes strip",
-            TestKind::Color => "Colour on metal (MOPA fiber)",
+            TestKind::Color => "Color on metal (MOPA fiber)",
             TestKind::Detail => "Fine detail ladder",
             TestKind::BurnAnt => "BurnAnt benchmark",
         }
@@ -41,7 +41,7 @@ impl TestKind {
             TestKind::Focus => "A long line with a scale. Prop one end of the material up (a few mm), burn, and find where the line is thinnest: that height is the focus.",
             TestKind::KerfFit => "A kerf gauge (10 pieces in a frame) and a row of slots for your material's thickness. Measure the gap in the gauge and enter it below to get the kerf offset; the slot that fits snugly shows the allowance for joints.",
             TestKind::Dither => "The same gradient in every picture mode, to compare them on your material.",
-            TestKind::Color => "Filled squares at different frequencies (across) and pulse widths (down), for colours on stainless steel and titanium with a MOPA fiber laser.",
+            TestKind::Color => "Filled squares at different frequencies (across) and pulse widths (down), for colors on stainless steel and titanium with a MOPA fiber laser.",
             TestKind::BurnAnt => "BurnCraft's standard test card (80 × 50 mm, like a Benchy for lasers): a gradient, a dithered ant, fine text, small holes, a washer that drops out when inner and outer cuts go through, and boxes to tick and lines to note your settings. Check the layers' settings for your material first.",
             TestKind::Detail => "Text from 0.5 to 4 mm tall, holes from 0.2 to 2 mm and line pairs with gaps from 0.05 to 0.5 mm: the smallest you can still read or see is your laser's detail limit.",
         }
@@ -78,10 +78,10 @@ pub struct TestParams {
     pub speed: Range,
     pub passes: Range,
     pub interval: Range,
-    /// kHz and ns for the colour test.
+    /// kHz and ns for the color test.
     pub frequency: Range,
     pub pulse: Range,
-    /// Power for tests that keep it fixed (cut-through, interval, focus, kerf, detail, colour).
+    /// Power for tests that keep it fixed (cut-through, interval, focus, kerf, detail, color).
     pub fixed_power: f64,
     pub fixed_speed: f64,
     /// Material thickness, mm (kerf and fit slots).
@@ -121,9 +121,19 @@ fn label(doc: &mut Document, text: impl Into<String>, at: P2, height: f64) {
     doc.shapes.push(text_shape(&text.into(), height, at, false, LABELS));
 }
 
-/// Text `height` mm tall whose bottom-left corner (or bottom centre, when `centred`) is at `at`. (A text
+/// A grid's two axis names: `across` above the column numbers, `down` above the row numbers and ending
+/// where the grid starts, so the two never overlap. Plain letters only: many fonts have no arrow signs.
+fn axis_labels(doc: &mut Document, across: &str, down: &str, top: f64, gap: f64, lh: f64) {
+    label(doc, across, p2(0.0, top + lh * 1.8), lh);
+    let mut t = text_shape(down, lh, p2(0.0, top), false, LABELS);
+    let right = t.bbox().max.x;
+    t.xform = Xform::translate(-gap - right, 0.0).then_after(t.xform);
+    doc.shapes.push(t);
+}
+
+/// Text `height` mm tall whose bottom-left corner (or bottom center, when `centered`) is at `at`. (A text
 /// shape's own position is the middle of its box, so it's measured and moved.)
-pub fn text_shape(text: &str, height: f64, at: P2, centred: bool, layer: usize) -> Shape {
+pub fn text_shape(text: &str, height: f64, at: P2, centered: bool, layer: usize) -> Shape {
     let mut t = Shape::new(ShapeKind::Text { text: text.into(), font: crate::fonts::DEFAULT_FONT.into(), height, style: Default::default(), backup: None }, Xform::IDENTITY, layer);
     let b = t.bbox();
     // without the font (some test machines) its size is guessed
@@ -133,12 +143,12 @@ pub fn text_shape(text: &str, height: f64, at: P2, centred: bool, layer: usize) 
     } else {
         b
     };
-    let x = if centred { at.x - b.center().x } else { at.x - b.min.x };
+    let x = if centered { at.x - b.center().x } else { at.x - b.min.x };
     t.xform = Xform::translate(x, at.y - b.min.y);
     t
 }
 
-/// A rectangle whose centre is at `c`.
+/// A rectangle whose center is at `c`.
 fn rect(c: P2, w: f64, h: f64, layer: usize, cut: CutOverride) -> Shape {
     let mut s = Shape::new(ShapeKind::Rect { w, h, cr: 0.0 }, Xform::translate(c.x, c.y), layer);
     s.cut = cut;
@@ -173,7 +183,7 @@ fn f(v: f64) -> String {
     fmt_num((v * 100.0).round() / 100.0)
 }
 
-/// Make the test design, centred on the work area of `dev`.
+/// Make the test design, centered on the work area of `dev`.
 pub fn generate(p: &TestParams, dev: &crate::gcode::Device) -> Document {
     let mut doc = Document::default();
     // plain settings to start from, not the user's saved layer defaults (extra passes, kerf, Z offset…)
@@ -212,8 +222,7 @@ pub fn generate(p: &TestParams, dev: &crate::gcode::Device) -> Document {
             for (i, pw) in powers.iter().enumerate() {
                 label(&mut doc, format!("{}%", f(*pw)), p2(i as f64 * pitch, top), lh);
             }
-            label(&mut doc, "Power →", p2(0.0, top + lh * 1.8), lh);
-            label(&mut doc, "Speed mm/s ↓", p2(-gap - lh * 4.0, top + lh * 1.8), lh);
+            axis_labels(&mut doc, "Power (%)", "Speed (mm/s)", top, gap, lh);
             title(&mut doc, format!("Power × speed · {}", p.mode.label()), top + lh * 4.2);
             let c = doc.cut_mut(CELLS);
             c.mode = p.mode;
@@ -234,7 +243,7 @@ pub fn generate(p: &TestParams, dev: &crate::gcode::Device) -> Document {
             for (i, sp) in speeds.iter().enumerate() {
                 label(&mut doc, f(*sp), p2(i as f64 * pitch, top), lh);
             }
-            label(&mut doc, "Speed mm/s →   passes ↓", p2(0.0, top + lh * 1.8), lh);
+            axis_labels(&mut doc, "Speed (mm/s)", "Passes", top, gap, lh);
             title(&mut doc, format!("Cut-through · {}% power", f(p.fixed_power)), top + lh * 4.2);
             doc.cut_mut(CELLS).mode = CutMode::Line;
         }
@@ -330,8 +339,8 @@ pub fn generate(p: &TestParams, dev: &crate::gcode::Device) -> Document {
             for (i, fr) in freqs.iter().enumerate() {
                 label(&mut doc, f(*fr), p2(i as f64 * pitch, top), lh);
             }
-            label(&mut doc, "Frequency kHz →   pulse width ns ↓", p2(0.0, top + lh * 1.8), lh);
-            title(&mut doc, format!("Colour · {} mm/s · {}%", f(p.fixed_speed), f(p.fixed_power)), top + lh * 4.2);
+            axis_labels(&mut doc, "Frequency (kHz)", "Pulse width (ns)", top, gap, lh);
+            title(&mut doc, format!("Color · {} mm/s · {}%", f(p.fixed_speed), f(p.fixed_power)), top + lh * 4.2);
             let c = doc.cut_mut(CELLS);
             (c.mode, c.interval) = (CutMode::Fill, 0.01);
         }
@@ -490,7 +499,7 @@ mod tests {
         let dev = crate::gcode::Device::default();
         let p = TestParams { kind: TestKind::Color, frequency: Range::new(60.0, 60.0, 1), pulse: Range::new(10.0, 10.0, 1), ..Default::default() };
         let mut doc = generate(&p, &dev);
-        // a colour square saved as a material and put on another layer burns at its pulse width
+        // a color square saved as a material and put on another layer burns at its pulse width
         let cell = doc.shapes.iter().find(|s| !s.cut.is_empty()).unwrap().clone();
         let m = crate::materials::Material::from_cut(&cell.cut.apply(doc.cut(CELLS).unwrap()), "Steel blue", 0.0, "");
         assert_eq!(m.pulse_width, Some(10));

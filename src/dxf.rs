@@ -2,9 +2,9 @@
 //!
 //! Import reads text DXF files: LINE, LWPOLYLINE and POLYLINE (with arc "bulges"), ARC, CIRCLE, ELLIPSE,
 //! SPLINE (drawn finely as lines) and block references (INSERT, nested, with their placement), with the units
-//! from the header and colours put on the nearest layer. Pieces whose ends meet are joined into closed
+//! from the header and colors put on the nearest layer. Pieces whose ends meet are joined into closed
 //! outlines. Text and dimensions are left out with a note, and nothing a drawing points to (other drawings,
-//! pictures) is ever read. Export writes a plain DXF (R12) in millimetres with each layer as a DXF layer.
+//! pictures) is ever read. Export writes a plain DXF (R12) in millimeters with each layer as a DXF layer.
 
 use crate::geom::*;
 use crate::model::*;
@@ -74,7 +74,7 @@ fn pairs(text: &str) -> Vec<(i32, String)> {
     out
 }
 
-/// Millimetres per drawing unit, from `$INSUNITS` (None when the file doesn't say).
+/// Millimeters per drawing unit, from `$INSUNITS` (None when the file doesn't say).
 fn unit_mm(code: i64) -> Option<f64> {
     Some(match code {
         1 => 25.4,
@@ -201,7 +201,7 @@ pub fn import(data: &[u8]) -> Result<crate::svg::Imported, String> {
         out.notes.push(format!("the drawing repeats its blocks into more than {MAX_DRAWN} pieces, so only the first {MAX_DRAWN} came in"));
     }
     if !unit_said {
-        out.notes.push("the drawing doesn't say its units, so they were read as millimetres".into());
+        out.notes.push("the drawing doesn't say its units, so they were read as millimeters".into());
     }
     let mut other: Vec<_> = skipped.other.into_iter().collect();
     other.sort();
@@ -232,7 +232,7 @@ struct Ctx<'a> {
 const MAX_DRAWN: u64 = 2_000_000;
 
 impl Ctx<'_> {
-    /// Draw `ents` through `x`. `parent_rgb` / `parent_layer` are the block reference's colour and layer, for
+    /// Draw `ents` through `x`. `parent_rgb` / `parent_layer` are the block reference's color and layer, for
     /// entities that take them ("by block", and layer 0 inside a block).
     #[allow(clippy::too_many_arguments)]
     fn draw(&self, ents: &[Ent], x: Xform, parent_rgb: Option<[u8; 3]>, parent_layer: Option<&str>, depth: usize, groups: &mut HashMap<([u8; 3], Option<usize>), Vec<Seg>>, skipped: &mut Skipped) {
@@ -280,7 +280,7 @@ impl Ctx<'_> {
                         t1 += std::f64::consts::TAU;
                     }
                     let s: Vec<Seg> = vecio::ellipse_arc(e.p(10), u, v, t0, t1);
-                    // an ellipse's centre and axis are already in drawing coordinates (no mirroring)
+                    // an ellipse's center and axis are already in drawing coordinates (no mirroring)
                     groups.entry(key).or_default().extend(s.into_iter().map(|s| s.map(&|p| x.apply(p))));
                     continue;
                 }
@@ -436,7 +436,7 @@ fn de_boor(p: usize, knots: &[f64], ctrl: &[P2], w: &[f64], t: f64) -> P2 {
 
 // ------------------------------------------------------------------------------------------------- export
 
-/// The shapes as a DXF drawing (R12, millimetres; each BurnCraft layer a DXF layer in its colour). Pictures
+/// The shapes as a DXF drawing (R12, millimeters; each BurnCraft layer a DXF layer in its color). Pictures
 /// can't go in a DXF: returns how many were left out.
 pub fn export(shapes: &[Shape]) -> (String, usize) {
     let mut ents = String::new();
@@ -621,7 +621,7 @@ mod tests {
         let d = dxf("9\n$INSUNITS\n70\n1\n", "0\nLAYER\n2\nCut\n62\n1\n", "", ents);
         let im = import(d.as_bytes()).unwrap();
         assert_eq!(im.paths.len(), 1);
-        assert_eq!(im.paths[0].1, [255, 0, 0], "the layer's colour");
+        assert_eq!(im.paths[0].1, [255, 0, 0], "the layer's color");
         let lines = im.paths[0].0.flatten(0.01);
         assert_eq!(lines.len(), 1, "four lines joined into one outline");
         assert!(is_closed(&lines[0]));
@@ -629,11 +629,11 @@ mod tests {
         assert!((b.width() - 25.4).abs() < 1e-6 && (b.height() - 25.4).abs() < 1e-6);
         assert_eq!(im.skipped_text, 1);
         assert!(im.notes.is_empty(), "units were given");
-        // no units: millimetres, and it says so
+        // no units: millimeters, and it says so
         let d = dxf("", "", "", "0\nCIRCLE\n10\n5\n20\n5\n40\n5\n");
         let im = import(d.as_bytes()).unwrap();
         assert!((all_bounds(&im).width() - 10.0).abs() < 1e-6);
-        assert!(im.notes[0].contains("millimetres"));
+        assert!(im.notes[0].contains("millimeters"));
         assert!(import(b"hello").is_err());
         assert!(import(dxf("", "", "", "0\nTEXT\n1\nonly text\n").as_bytes()).is_err());
     }
@@ -677,7 +677,7 @@ mod tests {
         let lines = im.on_layers[0].0.flatten(0.01);
         assert_eq!(lines.len(), 2);
         let b = bounds(&im.on_layers[0].0);
-        // each square 20 × 20 (doubled), centred on its place: the first on (100, 0); the second was 20 to the
+        // each square 20 × 20 (doubled), centered on its place: the first on (100, 0); the second was 20 to the
         // right in the block, which doubled and turned 90° puts it 40 up, on (100, 40)
         assert!((b.min.x - 90.0).abs() < 1e-6 && (b.max.x - 110.0).abs() < 1e-6, "{b:?}");
         assert!((b.min.y + 10.0).abs() < 1e-6 && (b.max.y - 50.0).abs() < 1e-6, "{b:?}");

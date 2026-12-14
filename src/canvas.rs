@@ -130,8 +130,8 @@ impl Tf {
     }
 }
 
-/// Layer colour as drawn on the bed. Only colours that would vanish against the bed are swapped
-/// (black on a dark bed, white on a light bed); every other layer keeps its own colour.
+/// Layer color as drawn on the bed. Only colors that would vanish against the bed are swapped
+/// (black on a dark bed, white on a light bed); every other layer keeps its own color.
 pub fn display_color(layer: usize, dark_bed: bool) -> Color32 {
     let [r, g, b] = layer_rgb(layer);
     let max = r.max(g).max(b);
@@ -266,7 +266,7 @@ impl App {
         }
     }
 
-    /// Snap targets (endpoints, midpoints, centres, quadrants, straight segments, outlines) near `w`.
+    /// Snap targets (endpoints, midpoints, centers, quadrants, straight segments, outlines) near `w`.
     fn scene_near(&self, w: P2, tol: f64, exclude_sel: bool) -> crate::snap::Scene {
         use crate::snap::PointKind::*;
         let mut sc = crate::snap::Scene::default();
@@ -289,8 +289,8 @@ impl App {
             let x = s.xform;
             match &s.kind {
                 ShapeKind::Path(pd) => {
-                    // The centre of a path's bounds is offered too; a star's
-                    // centre is its own centre (the bounds of an odd star aren't centred on it)
+                    // The center of a path's bounds is offered too; a star's
+                    // center is its own center (the bounds of an odd star aren't centered on it)
                     let c = if crate::dims::star_params(s).is_some() { x.apply(p2(0.0, 0.0)) } else { b.center() };
                     sc.points.push((c, Center));
                     add_path_feats(&mut sc, pd, x)
@@ -849,16 +849,17 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
         // ruler numbers at round steps of the chosen units (1, 2, 5, 10… mm or inches)
         let f = app.settings.units.factor();
         let step_u = nice_step(80.0 / zoom * f);
-        let label = |k: usize| fmt_num(((k as f64 * step_u) * 1e6).round() / 1e6);
-        let mut k = 0;
-        while k as f64 * step_u / f <= dev.width + 1e-6 {
-            painter.text(tf.s(p2(k as f64 * step_u / f, 0.0)) + vec2(2.0, 3.0), Align2::LEFT_TOP, label(k), FontId::proportional(10.0), col.weak);
-            k += 1;
+        // counted from the laser's zero (Settings → Laser → Origin)
+        let axes = crate::gcode::Axes::of(&dev, false);
+        let label = |n: f64| fmt_num(((n * f) * 1e6).round() / 1e6);
+        for (x, n) in ruler_marks(dev.width, axes.flip_x, axes.zero.x, step_u / f) {
+            painter.text(tf.s(p2(x, 0.0)) + vec2(2.0, 3.0), Align2::LEFT_TOP, label(n), FontId::proportional(10.0), col.weak);
         }
-        let mut k = 1;
-        while k as f64 * step_u / f <= dev.height + 1e-6 {
-            painter.text(tf.s(p2(0.0, k as f64 * step_u / f)) + vec2(-4.0, 0.0), Align2::RIGHT_CENTER, label(k), FontId::proportional(10.0), col.weak);
-            k += 1;
+        for (y, n) in ruler_marks(dev.height, axes.flip_y, axes.zero.y, step_u / f) {
+            // the front edge's number would sit on the X ruler's
+            if y > 1e-6 {
+                painter.text(tf.s(p2(0.0, y)) + vec2(-4.0, 0.0), Align2::RIGHT_CENTER, label(n), FontId::proportional(10.0), col.weak);
+            }
         }
     }
     // the camera's picture of the bed, warped into place with the 4-point alignment
@@ -891,7 +892,7 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
             painter.add(egui::Shape::mesh(mesh));
         }
     }
-    // rotary: the band one turn around the object covers, centred on the design
+    // rotary: the band one turn around the object covers, centered on the design
     if app.rotary_on() {
         let r = &app.settings.device.rotary;
         let y0 = crate::rotary::centre_line(&app.doc, dev.height);
@@ -905,10 +906,13 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
         painter.text(tf.s(p2(dev.width, y0 + half)) + vec2(-4.0, -4.0), Align2::RIGHT_BOTTOM, format!("rotary: one turn, {} {}", fmt_num(app.settings.units.round(r.circumference())), app.settings.units.suffix()), FontId::proportional(11.0), band);
         painter.line_segment([tf.s(p2(0.0, y0)), tf.s(p2(dev.width, y0))], Stroke::new(1.0, band.gamma_multiply(0.5)));
     }
-    let o = tf.s(p2(0.0, 0.0));
+    // the laser's (0, 0), with its X and Y pointing the way it counts
+    let axes = crate::gcode::Axes::of(&dev, false);
+    let o = tf.s(axes.zero);
+    let (ax, ay) = (if axes.flip_x { -22.0 } else { 22.0 }, if axes.flip_y { 22.0 } else { -22.0 });
     painter.circle_filled(o, 4.0, ACCENT);
-    painter.line_segment([o, o + vec2(22.0, 0.0)], Stroke::new(2.0, Color32::from_rgb(230, 80, 80)));
-    painter.line_segment([o, o - vec2(0.0, 22.0)], Stroke::new(2.0, Color32::from_rgb(90, 200, 90)));
+    painter.line_segment([o, o + vec2(ax, 0.0)], Stroke::new(2.0, Color32::from_rgb(230, 80, 80)));
+    painter.line_segment([o, o + vec2(0.0, ay)], Stroke::new(2.0, Color32::from_rgb(90, 200, 90)));
 
     // bitmaps first (they sit under vectors, like LightBurn)
     let shapes_snapshot: Vec<(usize, Shape)> = app.doc.shapes.iter().enumerate().filter(|(_, s)| s.is_bitmap()).map(|(i, s)| (i, s.clone())).collect();
@@ -975,7 +979,7 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
         if !sb.intersects(&view_box) {
             continue;
         }
-        // a whole shape no bigger than a pixel each way: one dot at its centre
+        // a whole shape no bigger than a pixel each way: one dot at its center
         let tiny = sb.width() * zoom <= DOT_SIZE_PX && sb.height() * zoom <= DOT_SIZE_PX;
         for l in lines {
             let layer = l[0].x as usize;
@@ -1132,7 +1136,7 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
             painter.rect_filled(bed, 2.0, Color32::from_black_alpha(if dark_bed { 120 } else { 40 }));
             let stride = (n / 150_000).max(1);
             // image layers: each burned run drawn as wide as the line interval, darker for more power, so the
-            // dither dots or grey levels show as they'll burn
+            // dither dots or gray levels show as they'll burn
             let image_line = |layer: usize| -> Option<f32> {
                 app.doc.cut(layer).filter(|c| c.mode == CutMode::Image).map(|c| ((c.interval * zoom) as f32).max(0.6))
             };
@@ -1237,7 +1241,7 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
 
     // the Warp tool: the bent selection and its handles
     if app.tool == Tool::Warp && !app.sel.is_empty() {
-        let b = crate::ops::selection_bbox(&app.doc, &app.sel);
+        let b = crate::warp::base_box(&app.doc, &app.sel);
         for (_, lines) in crate::warp::outlines(&app.doc, &app.sel) {
             for l in lines {
                 painter.add(EShape::line(l.into_iter().map(|p| tf.s(app.warp.map(&b, p))).collect(), Stroke::new(1.6, ACCENT)));
@@ -1494,6 +1498,25 @@ fn draw_measure(painter: &egui::Painter, tf: &Tf, a: P2, b: P2, u: crate::settin
 }
 
 /// Points inside a closed polygon (even-odd).
+/// Ruler marks along one side of the bed (`size` long), numbered the way the laser counts: every `step`
+/// from its zero at `zero`, the other way when `flip`. Returns (bed position, number) pairs.
+fn ruler_marks(size: f64, flip: bool, zero: f64, step: f64) -> Vec<(f64, f64)> {
+    if !(step.is_finite() && step > 1e-9 && size.is_finite()) {
+        return Vec::new();
+    }
+    let s = if flip { -1.0 } else { 1.0 };
+    let (a, b) = (s * (0.0 - zero), s * (size - zero));
+    let (lo, hi) = (a.min(b), a.max(b));
+    let mut out = Vec::new();
+    let mut k = (lo / step - 1e-9).ceil();
+    while k * step <= hi + 1e-6 && out.len() < 2000 {
+        let n = k * step;
+        out.push((zero + s * n, if n.abs() < 1e-9 { 0.0 } else { n }));
+        k += 1.0;
+    }
+    out
+}
+
 fn inside(poly: &[P2], p: P2) -> bool {
     let mut ring = poly.to_vec();
     if ring.len() > 2 {
@@ -1564,7 +1587,8 @@ fn start_drag(app: &mut App, press: Pos2, pw: P2, psnap: P2, sel_rect: Option<Re
         Tool::Rect | Tool::Ellipse | Tool::Polygon | Tool::Star => app.canvas.drag = Some(Drag::Create { start: psnap, cur: psnap }),
         Tool::Measure => app.canvas.drag = Some(Drag::Measure { start: psnap, cur: psnap }),
         Tool::Warp => {
-            if let Some(i) = app.warp.handles(&sel_box).iter().position(|h| h.dist(pw) * zoom < 10.0) {
+            let b = crate::warp::base_box(&app.doc, &app.sel);
+            if let Some(i) = app.warp.handles(&b).iter().position(|h| h.dist(pw) * zoom < 10.0) {
                 app.canvas.drag = Some(Drag::WarpHandle(i));
             }
         }
@@ -1717,7 +1741,7 @@ fn update_drag(app: &mut App, w: P2, snapped: P2, mods: egui::Modifiers) {
         Some(Drag::Create { start, .. }) => app.canvas.drag = Some(Drag::Create { start, cur: snapped }),
         Some(Drag::Measure { start, .. }) => app.canvas.drag = Some(Drag::Measure { start, cur: snapped }),
         Some(Drag::WarpHandle(i)) => {
-            let b = crate::ops::selection_bbox(&app.doc, &app.sel);
+            let b = crate::warp::base_box(&app.doc, &app.sel);
             app.warp.set_handle(&b, i, w);
             app.canvas.drag = Some(Drag::WarpHandle(i));
         }
@@ -1993,7 +2017,7 @@ fn creation_shape(app: &App, start: P2, cur: P2, mods: egui::Modifiers) -> Optio
     let mut s = Shape::new(kind, Xform::translate(c.x, c.y), layer);
     if app.tool == Tool::Star {
         s.name = format!("Star ({} points)", o.star_points);
-        // remember how it was made, so it can be dimensioned as a star (outer / inner radius) and has a centre
+        // remember how it was made, so it can be dimensioned as a star (outer / inner radius) and has a center
         crate::dims::set_star_params(&mut s, o.star_points, o.star_ratio, o.star_bulge, w / 2.0, h / 2.0, o.star_radius);
     }
     Some(s)
@@ -2025,7 +2049,7 @@ fn finish_line(app: &mut App, close: bool) {
 }
 
 /// Turn the smart guides used while drawing a line into lasting relations: horizontal / vertical (to the
-/// previous point or an aligned point), parallel / perpendicular, coincident with a node or centre, midpoint,
+/// previous point or an aligned point), parallel / perpendicular, coincident with a node or center, midpoint,
 /// and on a line or circle.
 fn record_line_relations(app: &mut App, pts: &[P2], arcs: &[Option<P2>], snaps: &[crate::snap::Inference]) {
     use crate::relations::{make, Ent, RelKind};
@@ -2605,7 +2629,7 @@ fn draw_off_bed(app: &mut App, painter: &egui::Painter, tf: &Tf, bed_box: BBox, 
         return;
     }
     let red = Color32::from_rgb(235, 80, 70);
-    let mut labelled = 0;
+    let mut labeled = 0;
     for b in clusters {
         let r = Rect::from_two_pos(tf.s(b.min), tf.s(b.max)).expand(4.0);
         if !r.intersects(canvas) {
@@ -2614,8 +2638,8 @@ fn draw_off_bed(app: &mut App, painter: &egui::Painter, tf: &Tf, bed_box: BBox, 
         painter.rect_filled(r, 3.0, red.gamma_multiply(0.08));
         painter.add(EShape::dashed_line(&[r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()], Stroke::new(1.0, red.gamma_multiply(0.8)), 5.0, 4.0));
         // one small tag on the larger areas only
-        if r.width() > 70.0 && labelled < 8 {
-            labelled += 1;
+        if r.width() > 70.0 && labeled < 8 {
+            labeled += 1;
             let g = painter.layout_no_wrap("won't burn".into(), FontId::proportional(10.0), Color32::WHITE);
             let tag = Rect::from_min_size(r.left_top() + vec2(0.0, -g.size().y - 4.0), g.size() + vec2(8.0, 3.0));
             painter.rect_filled(tag, 3.0, red.gamma_multiply(0.85));

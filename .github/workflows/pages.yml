@@ -12,7 +12,7 @@ permissions:
   pages: write
   id-token: write
 
-# one deployment at a time; a newer run waits instead of cancelling one in progress
+# one deployment at a time; a newer run waits instead of canceling one in progress
 concurrency:
   group: pages
   cancel-in-progress: false

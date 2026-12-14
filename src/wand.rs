@@ -49,7 +49,7 @@ fn color_dist(a: &[u8], b: &[u8]) -> u32 {
     d(0).max(d(1)).max(d(2)).max(d(3) / 2)
 }
 
-/// Pixels within `tol` (0..255) of the colour at (sx, sy). Contiguous = flood fill, otherwise global.
+/// Pixels within `tol` (0..255) of the color at (sx, sy). Contiguous = flood fill, otherwise global.
 pub fn magic_wand(rgba: &[u8], w: usize, h: usize, sx: usize, sy: usize, tol: u8, contiguous: bool) -> Vec<bool> {
     let mut mask = vec![false; w * h];
     if sx >= w || sy >= h {
@@ -183,7 +183,7 @@ pub struct Refine {
     pub speckle: f32,
     /// Curve smoothing of the finished outline (0 = straight pixel steps, 4 = very round).
     pub curves: f32,
-    /// Optimise: how far points may move when redundant ones are dropped (as in Trace Image).
+    /// Optimize: how far points may move when redundant ones are dropped (as in Trace Image).
     pub optimize: f32,
 }
 

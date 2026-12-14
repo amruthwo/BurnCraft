@@ -1,4 +1,4 @@
-//! The tabbed ribbon (big labelled icon buttons grouped by task), the pinned quick-access bar,
+//! The tabbed ribbon (big labeled icon buttons grouped by task), the pinned quick-access bar,
 //! and the tool options bar under it.
 
 use crate::actions::Action;
@@ -187,7 +187,7 @@ fn toggle_pin(app: &mut App, a: Action) {
     let _ = app.settings.save();
 }
 
-/// The pinned quick-access bar, centred in the tab row. Drop ribbon buttons here to pin them;
+/// The pinned quick-access bar, centered in the tab row. Drop ribbon buttons here to pin them;
 /// drag a pinned button away to remove it, or along the bar to reorder.
 fn quick_bar(ui: &mut Ui, app: &mut App, row_y: f32, left_end: f32, right_start: f32, run: &mut Vec<Action>) {
     let ctx = ui.ctx().clone();
@@ -305,7 +305,7 @@ pub fn ribbon(ui: &mut Ui, app: &mut App) -> Vec<Action> {
     let own_bar = own_title_bar(app);
     let mac = cfg!(target_os = "macos");
     if own_bar {
-        // empty space drags the window; double-click maximises (added first, so the buttons on it win)
+        // empty space drags the window; double-click maximizes (added first, so the buttons on it win)
         let row = Rect::from_min_size(ui.max_rect().min - vec2(8.0, 4.0), vec2(ui.max_rect().width() + 16.0, 34.0));
         let r = ui.interact(row, egui::Id::unique("title_row"), Sense::click_and_drag());
         if r.drag_started_by(egui::PointerButton::Primary) {
@@ -574,7 +574,7 @@ pub fn tool_options(ui: &mut Ui, app: &mut App) {
             Tool::Rect => {
                 ui.label("Corner radius");
                 ui.add(mm(u, &mut o.rect_radius, 500.0));
-                ui.label(egui::RichText::new("Shift = square · Ctrl = from centre").color(c.weak).size(11.0));
+                ui.label(egui::RichText::new("Shift = square · Ctrl = from center").color(c.weak).size(11.0));
             }
             Tool::Polygon => {
                 ui.label("Sides");
@@ -601,7 +601,7 @@ pub fn tool_options(ui: &mut Ui, app: &mut App) {
                 }
                 let hint = match o.arc_mode {
                     ArcMode::ThreePoint => "Click start, end, then a point the arc passes through",
-                    ArcMode::Center => "Click centre, start, then end",
+                    ArcMode::Center => "Click center, start, then end",
                     ArcMode::Tangent => "Click the end of a line to continue it smoothly, then the arc end",
                 };
                 ui.label(egui::RichText::new(hint).color(c.weak).size(11.0));
@@ -716,7 +716,7 @@ pub fn tool_options(ui: &mut Ui, app: &mut App) {
                     .iter()
                     .map(|e| match e {
                         crate::relations::Ent::Pt { .. } => "node",
-                        crate::relations::Ent::Center { .. } => "centre",
+                        crate::relations::Ent::Center { .. } => "center",
                         crate::relations::Ent::Line { .. } => "line",
                         crate::relations::Ent::Circle { .. } => "circle",
                     })
@@ -765,8 +765,10 @@ pub fn tool_options(ui: &mut Ui, app: &mut App) {
                     let (n, texts) = crate::warp::apply(&mut app.doc, &sel, &warp);
                     app.touch();
                     app.set_tool(Tool::Select);
-                    if texts > 0 {
-                        app.toast(format!("Warped {n} shape(s). {texts} text(s) became outlines: the words can't be edited any more (Undo brings them back)."), now);
+                    if n == 1 && texts == 0 && crate::warp::editable_text(&app.doc, &sel).is_some() {
+                        app.toast("Text warped. It's still text: change the words or font in Properties, or remove the warp there.", now);
+                    } else if texts > 0 {
+                        app.toast(format!("Warped {n} shape(s). {texts} text(s) became outlines: the words can't be edited any more (Undo brings them back). Warp one text on its own to keep it editable."), now);
                     } else {
                         app.toast(format!("Warped {n} shape(s)."), now);
                     }
@@ -858,11 +860,11 @@ pub fn own_title_bar(app: &App) -> bool {
     !cfg!(target_arch = "wasm32") && !app.settings.system_title_bar
 }
 
-/// Minimise, maximise / restore and close, at the right end of the tab row.
+/// Minimize, maximize / restore and close, at the right end of the tab row.
 fn window_buttons(ui: &mut Ui) {
     let c = theme::colors(ui.visuals().dark_mode);
     let maximized = ui.input(|i| i.viewport().maximized.unwrap_or(false));
-    // right to left: close, maximise, minimise
+    // right to left: close, maximize, minimize
     for kind in 0..3 {
         let (r, resp) = ui.allocate_exact_size(vec2(38.0, 26.0), Sense::click());
         let hover = resp.hovered();
@@ -891,7 +893,7 @@ fn window_buttons(ui: &mut Ui) {
                 p.line_segment([m + vec2(-5.0, 0.0), m + vec2(5.0, 0.0)], s);
             }
         }
-        let tip = ["Close", if maximized { "Restore" } else { "Maximise" }, "Minimise"][kind];
+        let tip = ["Close", if maximized { "Restore" } else { "Maximize" }, "Minimize"][kind];
         if resp.on_hover_text(tip).clicked() {
             let cmd = match kind {
                 0 => egui::ViewportCommand::Close,

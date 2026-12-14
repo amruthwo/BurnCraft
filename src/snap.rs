@@ -1,4 +1,4 @@
-//! CAD-style smart guides ("inference"): snap to endpoints, midpoints, centres, quadrants and crossings; line up
+//! CAD-style smart guides ("inference"): snap to endpoints, midpoints, centers, quadrants and crossings; line up
 //! with points you hovered over (horizontal / vertical / aligned); draw parallel or perpendicular to a line you
 //! hovered over; fall back to "on path" and the grid. Like Onshape / SolidWorks / Fusion sketch inference.
 //!
@@ -107,7 +107,7 @@ fn crossings(w: P2, near: f64, scene: &Scene) -> Vec<P2> {
         for j in i + 1..segs.len() {
             let (la, sa, a0, a1) = segs[i];
             let (lb, sb, b0, b1) = segs[j];
-            // neighbouring pieces of the same outline only meet at their shared vertex
+            // neighboring pieces of the same outline only meet at their shared vertex
             if la == lb && sa.abs_diff(sb) <= 1 {
                 continue;
             }

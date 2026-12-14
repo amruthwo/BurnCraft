@@ -27,7 +27,7 @@ impl ArcMode {
     pub fn label(self) -> &'static str {
         match self {
             ArcMode::ThreePoint => "3-point",
-            ArcMode::Center => "Centre",
+            ArcMode::Center => "Center",
             ArcMode::Tangent => "Tangent",
         }
     }
@@ -153,18 +153,18 @@ impl Tool {
             Tool::MirrorLine => "Click a straight edge or construction line to mirror the selection about it",
             Tool::Warp => "Choose a warp above, drag the handles to shape it, then Apply · Esc or another tool cancels",
             Tool::Tabs => "Click on an outline to add a tab · click a tab to remove it · set the tab width in the layer's settings",
-            Tool::Rect => "Drag to draw · Shift = square · Ctrl = from centre",
-            Tool::Ellipse => "Drag to draw · Shift = circle · Ctrl = from centre",
-            Tool::Polygon => "Drag to draw · Ctrl = from centre · set sides in Properties",
+            Tool::Rect => "Drag to draw · Shift = square · Ctrl = from center",
+            Tool::Ellipse => "Drag to draw · Shift = circle · Ctrl = from center",
+            Tool::Polygon => "Drag to draw · Ctrl = from center · set sides in Properties",
             Tool::Text => "Click where the text should go, then type in Properties",
             Tool::Nodes => "Drag points to reshape · double-click a point to remove it",
             Tool::Measure => "Drag to measure distance and angle",
             Tool::Pen => "Click for a sharp point · click-and-drag for a smooth curve · Shift snaps angles · Enter or double-click finishes · click the first point or press C to close",
-            Tool::Arc => "3-point: click start, end, then a point on the arc · Centre: click centre, start, end · Tangent: continue from a line end",
-            Tool::Star => "Drag to draw · Ctrl = from centre · set points and depth in the options bar",
+            Tool::Arc => "3-point: click start, end, then a point on the arc · Center: click center, start, end · Tangent: continue from a line end",
+            Tool::Star => "Drag to draw · Ctrl = from center · set points and depth in the options bar",
             Tool::Trim => "Click the piece of a line to cut away, up to where it crosses other lines",
             Tool::Fillet => "Click a corner of a shape to round or bevel it",
-            Tool::Wand => "Click an image to select similar colours · Shift adds · Alt subtracts",
+            Tool::Wand => "Click an image to select similar colors · Shift adds · Alt subtracts",
             Tool::Lasso => "Drag around part of an image · Shift adds · Alt subtracts",
             Tool::Dimension => "Shows lengths, radii and sizes · click a value to type a new one · click a shape to dimension just that",
         }
@@ -207,7 +207,7 @@ pub enum SideTab {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct View {
     pub center: P2,
-    /// Screen points per millimetre.
+    /// Screen points per millimeter.
     pub zoom: f64,
     pub fitted: bool,
 }
@@ -334,7 +334,7 @@ pub struct App {
     pub win_circular: bool,
     /// Pattern on Path / Align to Path: (align instead of copying, copies, rotate to follow, anchor).
     pub win_curve: bool,
-    /// Grid array spacing measured centre to centre (else padding between edges), as in LightBurn's dialog.
+    /// Grid array spacing measured center to center (else padding between edges), as in LightBurn's dialog.
     pub array_c2c: bool,
     /// A job being sent to a network laser (Ruida): its result when done.
     pub net_job: Option<std::sync::Arc<std::sync::Mutex<Option<Result<String, String>>>>>,
@@ -389,7 +389,7 @@ pub struct App {
     pub test_on_tile: bool,
     /// The warp being set up with the Warp tool.
     pub warp: crate::warp::Warp,
-    /// Which point of the selection rotating turns around ([0 left, 1 centre, 2 right; 0 bottom … 2 top]).
+    /// Which point of the selection rotating turns around ([0 left, 1 center, 2 right; 0 bottom … 2 top]).
     pub rotate_about: [u8; 2],
     /// The Bolden / Stencil window and its amounts (mm).
     pub win_shape_tools: bool,
@@ -545,7 +545,7 @@ impl App {
             help_topic: 0,
             help_search: String::new(),
             tab_rename: None,
-            curve_dlg: (false, 5, true, crate::sketch::CurveAnchor::Centre),
+            curve_dlg: (false, 5, true, crate::sketch::CurveAnchor::Center),
             path_copy: crate::sketch::PathCopyOpts::default(),
             construction_prev: None,
             circular: (6, 360.0, true, P2::default()),
@@ -839,6 +839,28 @@ impl App {
         self.save_material = Some(crate::matwin::SaveMaterial { cut, pulse_width, name: String::new(), thickness: 0.0, notes: String::new(), link_layer });
     }
 
+    /// This color's settings become its default: new projects, and its first use in any project, start with them.
+    pub fn save_color_default(&mut self, idx: usize, now: f64) {
+        let Some(c) = self.doc.cut(idx).cloned() else { return };
+        remember_default(&mut self.settings.layer_defaults, &c);
+        set_layer_defaults(&self.settings.layer_defaults);
+        self.save_settings(now);
+        self.toast(format!("{} settings are now the default for this color", c.name), now);
+    }
+
+    /// Put this layer back to its color's default (or BurnCraft's own when it has none), keeping its place in the
+    /// burn order.
+    pub fn reset_to_color_default(&mut self, idx: usize, now: f64) {
+        let Some(priority) = self.doc.cut(idx).map(|c| c.priority) else { return };
+        self.checkpoint();
+        self.doc.cuts.retain(|c| c.index != idx);
+        let c = self.doc.cut_mut(idx);
+        c.priority = priority;
+        let name = c.name.clone();
+        self.touch();
+        self.toast(format!("{name} is back to its default settings"), now);
+    }
+
     pub fn save_settings(&mut self, now: f64) {
         if let Err(e) = self.settings.save() {
             self.error(format!("Could not save settings: {e}"), now);
@@ -1028,7 +1050,7 @@ impl App {
             Ok((devs, notes)) => {
                 let d = devs[0].clone();
                 let keep_port = std::mem::take(&mut self.settings.device.port);
-                self.settings.device = crate::gcode::Device { port: keep_port, ..d };
+                self.settings.device = crate::gcode::Device { port: keep_port, origin: self.settings.device.origin, ..d };
                 self.save_settings(now);
                 self.touch();
                 let more = if devs.len() > 1 { format!(" ({} more in the file)", devs.len() - 1) } else { String::new() };
@@ -1115,7 +1137,7 @@ impl App {
     }
 
     /// Save bytes: a save dialog on desktop (returns the path), a download in the browser (returns None).
-    /// Err(None) = cancelled.
+    /// Err(None) = canceled.
     pub fn save_file(&mut self, label: &str, exts: &[&str], name: &str, bytes: &[u8]) -> Result<Option<PathBuf>, Option<String>> {
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -1305,6 +1327,7 @@ impl App {
             return false;
         }
         self.toast("The laser wasn't homed, so BurnCraft can't check that this stays on the bed (only that it's no bigger than the bed). Frame it first.", now);
+        let lines = gcode::to_laser_lines(&lines, &self.live_axes());
         self.laser.send(Cmd::Send(lines));
         true
     }
@@ -1324,6 +1347,8 @@ impl App {
         let d = &self.settings.device;
         match gcode::check_moves_from(&lines, d.width, d.height, check_y, pos, o) {
             Ok(()) => {
+                // checked in bed positions; now in the laser's own numbers (Settings → Laser → Origin)
+                let lines = gcode::to_laser_lines(&lines, &self.live_axes());
                 self.laser.send(Cmd::Send(lines));
                 true
             }
@@ -1334,10 +1359,31 @@ impl App {
         }
     }
 
+    /// How a G-code laser counts (Settings → Laser → Origin): G-code is turned into its numbers on the way
+    /// out, with the Axes for a file or an idle laser. Other lasers keep their own way (Axes default).
+    pub fn gcode_axes(&self) -> gcode::Axes {
+        let d = &self.settings.device;
+        if d.controller.family() != gcode::Family::GCode {
+            return gcode::Axes::default();
+        }
+        gcode::Axes::of(d, self.rotary_on() && d.rotary.axis == crate::rotary::RotaryAxis::Y)
+    }
+
+    /// The axes for what's sent to the connected laser now: after "Set origin here" it counts from there.
+    fn live_axes(&self) -> gcode::Axes {
+        let a = self.gcode_axes();
+        if self.laser.g92 {
+            a.from_here()
+        } else {
+            a
+        }
+    }
+
     /// "Set origin here" (G92 X0 Y0): jobs then start from where the head is. BurnCraft remembers where that is on
     /// the bed (when the laser has been homed), so the work-area check still uses the real bed.
     pub fn set_origin_here(&mut self, now: f64) {
         self.laser.send(Cmd::Send(vec!["G92 X0 Y0".into()]));
+        self.laser.g92 = true;
         if self.laser.homed {
             let o = self.laser.origin.unwrap_or((0.0, 0.0));
             let here = if self.laser.machine_pos { self.laser.pos } else { (self.laser.pos.0 + o.0, self.laser.pos.1 + o.1) };
@@ -1702,7 +1748,7 @@ impl App {
                 } else if ruida {
                     ("Ruida job", &["rd"], name.replace(".gcode", ".rd"), crate::ruida::rd_file(&job, &self.settings.device))
                 } else {
-                    ("G-code", &["gcode", "gc", "nc"], name, job.gcode.clone().into_bytes())
+                    ("G-code", &["gcode", "gc", "nc"], name, gcode::to_laser_gcode(&job.gcode, &self.gcode_axes()).into_bytes())
                 };
                 match self.save_file(label, exts, &name, &bytes) {
                     Ok(_) => self.toast(format!("G-code saved — about {}", fmt_time(job.seconds)), now),
@@ -2169,7 +2215,8 @@ impl App {
                 if self.sel.is_empty() {
                     self.error("Select the shapes to warp first.", now);
                 } else {
-                    self.warp = crate::warp::Warp { kind: self.warp.kind, ..Default::default() };
+                    // a warped text starts from its own warp, to change it
+                    self.warp = crate::warp::current(&self.doc, &self.sel).unwrap_or(crate::warp::Warp { kind: self.warp.kind, ..Default::default() });
                     self.set_tool(Tool::Warp);
                 }
             }
@@ -2250,10 +2297,13 @@ impl App {
             Action::InvertBed => self.invert_bed = !self.invert_bed,
             Action::SaveLayerDefaults => {
                 self.doc.sync_cuts();
-                self.settings.layer_defaults = self.doc.cuts.clone();
+                let cuts = self.doc.cuts.clone();
+                for c in &cuts {
+                    remember_default(&mut self.settings.layer_defaults, c);
+                }
                 set_layer_defaults(&self.settings.layer_defaults);
                 self.save_settings(now);
-                self.toast(format!("Saved {} layer(s) as defaults for new projects", self.doc.cuts.len()), now);
+                self.toast(format!("Saved {} color(s) as defaults for new projects. Other colors keep their defaults.", cuts.len()), now);
             }
             Action::NewTab => self.new_tab(None),
             Action::DuplicateTab => {
@@ -2437,14 +2487,14 @@ impl App {
         self.touch();
     }
 
-    /// Pasted SVG (from a drawing program, a browser, or BurnCraft itself), centred on the mouse.
+    /// Pasted SVG (from a drawing program, a browser, or BurnCraft itself), centered on the mouse.
     pub fn paste_svg(&mut self, text: &str, now: f64) {
         let at = self.canvas.pointer_world.unwrap_or(p2(self.settings.device.width / 2.0, self.settings.device.height / 2.0));
         self.add_svg(text.as_bytes(), Some(at), "Pasted", now);
     }
 
-    /// Add an SVG's shapes: outlines on the layer nearest their colour (curves kept), embedded pictures as
-    /// images. Centred on `at`, or else where they sit on the SVG's page (the page's top-left at the bed's
+    /// Add an SVG's shapes: outlines on the layer nearest their color (curves kept), embedded pictures as
+    /// images. Centered on `at`, or else where they sit on the SVG's page (the page's top-left at the bed's
     /// top-left), moved to the middle of the bed if that would leave them off it.
     pub fn add_svg(&mut self, data: &[u8], at: Option<P2>, what: &str, now: f64) {
         match crate::svg::import(data, self.settings.device.height) {
@@ -2461,8 +2511,8 @@ impl App {
         }
     }
 
-    /// Add what an importer read (SVG, DXF, PDF): outlines on the layer nearest their colour (or the layer
-    /// they name), pictures as images. Centred on `at`, or else where the drawing put them, moved to the
+    /// Add what an importer read (SVG, DXF, PDF): outlines on the layer nearest their color (or the layer
+    /// they name), pictures as images. Centered on `at`, or else where the drawing put them, moved to the
     /// middle of the bed if that would leave them off it.
     pub fn add_imported(&mut self, imp: crate::svg::Imported, at: Option<P2>, what: &str, now: f64) {
         let bed_h = self.settings.device.height;
@@ -2497,7 +2547,7 @@ impl App {
         self.doc.sync_cuts();
         self.sel = (start..self.doc.shapes.len()).collect();
         self.touch();
-        let mut msg = format!("{what}: {n} shape(s), on the layers nearest their colours");
+        let mut msg = format!("{what}: {n} shape(s), on the layers nearest their colors");
         if imp.skipped_text > 0 {
             msg.push_str(&format!(". {} text item(s) left out: convert text to outlines in the program that made it first", imp.skipped_text));
         }
@@ -2604,7 +2654,7 @@ impl App {
         let src: Vec<Shape> = if a == Action::Duplicate { sel.iter().map(|i| self.doc.shapes[*i].clone()).collect() } else { self.clipboard.clone() };
         self.checkpoint();
         let start = self.doc.shapes.len();
-        // Like LightBurn, Paste centres the copy on the mouse when it is over
+        // Like LightBurn, Paste centers the copy on the mouse when it is over
         // the canvas, otherwise offsets it by 5 mm; Paste in Place keeps the position
         let shift = if a == Action::Paste {
             let b = src.iter().fold(crate::geom::BBox::EMPTY, |b, s| b.union(&s.bbox()));
@@ -2721,6 +2771,13 @@ pub fn fmt_time(secs: f64) -> String {
     }
 }
 
+/// Put `c` in the saved color defaults, replacing that color's old one and keeping every other color's.
+pub fn remember_default(defaults: &mut Vec<CutSetting>, c: &CutSetting) {
+    defaults.retain(|d| d.index != c.index);
+    defaults.push(c.clone());
+    defaults.sort_by_key(|d| d.index);
+}
+
 /// Make `defaults` the starting settings for layers in new projects.
 pub fn set_layer_defaults(defaults: &[CutSetting]) {
     *crate::model::LAYER_DEFAULTS.write().unwrap() = defaults.to_vec();
@@ -2821,5 +2878,61 @@ mod paste_tests {
         assert!(super::file_uris("file://server/share/a.svg").is_empty());
         // a % followed by a letter that takes several bytes doesn't crash
         assert_eq!(super::file_uris("file:///home/me/%aé.svg"), vec![PathBuf::from("/home/me/%aé.svg")]);
+    }
+}
+
+#[cfg(test)]
+mod origin_tests {
+    use crate::gcode::Device;
+
+    /// With the laser's zero in the center or a far corner, the on-the-bed check still uses the real bed:
+    /// a jog that would leave it is refused, one that stays on it is sent.
+    #[test]
+    fn jogs_are_checked_on_the_real_bed_whatever_the_origin() {
+        for origin in [[1, 1], [2, 2], [2, 0], [0, 0]] {
+            let mut s = crate::settings::Settings::default();
+            s.device = Device { width: 300.0, height: 200.0, origin, ..Device::default() };
+            let mut app = super::App::new(s);
+            app.laser.axes = app.gcode_axes();
+            app.laser.connected = true;
+            app.laser.homed = true;
+            // the head reports where it is in the laser's own numbers: 250, 100 on the bed
+            let reported = app.laser.axes.to_laser(crate::geom::p2(250.0, 100.0));
+            app.laser.apply(crate::laser::Event::Status { state: "Idle".into(), x: reported.x, y: reported.y, machine: true });
+            assert_eq!(app.laser.pos, (250.0, 100.0), "{origin:?}");
+            assert!(!app.send_gcode(vec!["$J=G91 G21 X100.000 Y0.000 F3000".into()], 0.0), "{origin:?}: 350 is off a 300 mm bed");
+            assert!(app.send_gcode(vec!["$J=G91 G21 X-100.000 Y0.000 F3000".into()], 0.0), "{origin:?}");
+            assert!(!app.send_gcode(vec!["$J=G91 G21 X0.000 Y-120.000 F3000".into()], 0.0), "{origin:?}: past the front");
+        }
+    }
+}
+
+#[cfg(test)]
+mod color_default_tests {
+    use crate::model::CutSetting;
+
+    #[test]
+    fn saving_one_color_keeps_the_others_and_reset_brings_it_back() {
+        let mut defaults = Vec::new();
+        let mut yellow = CutSetting::new(4);
+        yellow.speed = 33.0;
+        super::remember_default(&mut defaults, &yellow);
+        let mut black = CutSetting::new(0);
+        black.speed = 10.0;
+        super::remember_default(&mut defaults, &black);
+        black.speed = 12.0;
+        super::remember_default(&mut defaults, &black);
+        assert_eq!(defaults.iter().map(|d| (d.index, d.speed)).collect::<Vec<_>>(), vec![(0, 12.0), (4, 33.0)]);
+
+        // a layer changed in a project goes back to its color's default (BurnCraft's own here: the saved
+        // defaults are shared by every test, so they aren't changed), keeping its place in the burn order
+        let mut app = super::App::new(crate::settings::Settings::default());
+        let c = app.doc.cut_mut(4);
+        let fresh = c.speed;
+        c.speed = fresh + 50.0;
+        c.priority = 7;
+        app.reset_to_color_default(4, 0.0);
+        let c = app.doc.cut(4).unwrap();
+        assert_eq!((c.speed, c.priority), (fresh, 7));
     }
 }

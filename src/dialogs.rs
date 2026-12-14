@@ -431,6 +431,18 @@ fn settings(ctx: &Context, app: &mut App) {
             };
             ui.label(RichText::new(note).size(11.0).weak());
             ui.end_row();
+            ui.label("Origin").on_hover_text("Where the laser's (0, 0) is");
+            ui.vertical(|ui| {
+                ui.set_max_width(300.0);
+                save |= origin_picker(ui, &mut d.origin);
+                let what = if d.controller.family() == crate::gcode::Family::GCode {
+                    "Match your laser: where it says X 0 Y 0 (usually where it homes). G-code is sent and saved counting from there. Your design stays where it is on the bed."
+                } else {
+                    "Only changes how the rulers, the cursor and Properties count. This laser keeps its own home and coordinates, so jobs burn in the same place."
+                };
+                ui.label(RichText::new(what).size(11.0).weak());
+            });
+            ui.end_row();
             if d.controller == crate::gcode::Controller::EzCad2 {
                 let g = &mut d.galvo;
                 ui.label("Laser source");
@@ -587,6 +599,36 @@ fn settings(ctx: &Context, app: &mut App) {
     }
 }
 
+/// The laser's (0, 0): a 3 × 3 grid where the four corners and the center can be picked. Returns whether
+/// it changed.
+fn origin_picker(ui: &mut egui::Ui, origin: &mut [u8; 2]) -> bool {
+    let mut changed = false;
+    let now = crate::gcode::valid_origin(*origin);
+    egui::Grid::new("origin_picker").spacing(vec2(2.0, 2.0)).show(ui, |ui| {
+        // rows from the rear (top of the screen) to the front
+        for y in [2u8, 1, 0] {
+            for x in [0u8, 1, 2] {
+                let spot = [x, y];
+                // the middle of an edge isn't offered
+                if crate::gcode::valid_origin(spot) != spot {
+                    ui.label("");
+                    continue;
+                }
+                let on = now == spot;
+                // plain buttons: the chosen one is highlighted (the interface font has no dot signs)
+                let b = ui.add(egui::Button::new("").selected(on).min_size(vec2(26.0, 20.0))).on_hover_text(crate::gcode::origin_name(spot));
+                if b.clicked() && !on {
+                    *origin = spot;
+                    changed = true;
+                }
+            }
+            ui.end_row();
+        }
+    });
+    ui.label(format!("{} is (0, 0)", crate::gcode::origin_name(now)));
+    changed
+}
+
 fn trace(ctx: &Context, app: &mut App) {
     if !app.win_trace {
         return;
@@ -662,7 +704,7 @@ fn trace(ctx: &Context, app: &mut App) {
             ui.add(egui::Slider::new(&mut p.threshold, 0..=255)).on_hover_text("Pixels darker than this are traced");
             ui.end_row();
             ui.label("Cutoff");
-            ui.add(egui::Slider::new(&mut p.cutoff, 0..=255)).on_hover_text("Pixels darker than this are ignored (trace a band of greys)");
+            ui.add(egui::Slider::new(&mut p.cutoff, 0..=255)).on_hover_text("Pixels darker than this are ignored (trace a band of grays)");
             ui.end_row();
             ui.label("Ignore less than");
             ui.add(egui::Slider::new(&mut p.ignore_less_than, 0.0..=50.0).suffix(" px")).on_hover_text("Drop specks smaller than this");
@@ -1111,18 +1153,18 @@ fn circular(ctx: &Context, app: &mut App) {
             ui.label("Angle");
             ui.add(crate::settings::num(span).range(-360.0..=360.0).suffix("°")).on_hover_text("360° spreads the copies evenly all the way round");
             ui.end_row();
-            ui.label("Centre X");
+            ui.label("Center X");
             ui.add(u.len(&mut center.x, -100000.0, 100000.0, 0.5));
             ui.end_row();
-            ui.label("Centre Y");
+            ui.label("Center Y");
             ui.add(u.len(&mut center.y, -100000.0, 100000.0, 0.5));
             ui.end_row();
             ui.label("Rotate copies");
-            ui.checkbox(rotate, "").on_hover_text("Turn each copy to face the centre, like spokes");
+            ui.checkbox(rotate, "").on_hover_text("Turn each copy to face the center, like spokes");
             ui.end_row();
         });
         ui.horizontal(|ui| {
-            if ui.button("Centre of bed").clicked() {
+            if ui.button("Center of bed").clicked() {
                 *center = p2(app.settings.device.width / 2.0, app.settings.device.height / 2.0);
             }
             if ui.button("Below selection").clicked() {
@@ -1130,13 +1172,13 @@ fn circular(ctx: &Context, app: &mut App) {
                 *center = p2(b.center().x, b.min.y - b.height().max(10.0));
             }
             // LightBurn: "Use Last Selected Object Position As Center"
-            if ui.add_enabled(app.sel.len() >= 2, egui::Button::new("Last selected shape")).on_hover_text("Use the centre of the last selected shape (it isn't copied)").clicked() {
+            if ui.add_enabled(app.sel.len() >= 2, egui::Button::new("Last selected shape")).on_hover_text("Use the center of the last selected shape (it isn't copied)").clicked() {
                 if let Some(last) = app.sel.pop() {
                     *center = app.doc.shapes[last].bbox().center();
                 }
             }
         });
-        ui.label(RichText::new("The centre is marked with a cross on the bed.").size(11.5));
+        ui.label(RichText::new("The center is marked with a cross on the bed.").size(11.5));
         go = ui.add(egui::Button::new(RichText::new(if editing { "Update array" } else { "Make copies" }).strong()).fill(ACCENT.gamma_multiply(0.8))).clicked();
     });
     if go && (editing || !app.sel.is_empty()) {
@@ -1186,7 +1228,7 @@ fn along_curve(ctx: &Context, app: &mut App) {
                 ui.end_row();
                 ui.label("Sit on the curve by");
                 ui.horizontal(|ui| {
-                    ui.selectable_value(anchor, crate::sketch::CurveAnchor::Centre, "Centre");
+                    ui.selectable_value(anchor, crate::sketch::CurveAnchor::Center, "Center");
                     ui.selectable_value(anchor, crate::sketch::CurveAnchor::Bottom, "Bottom");
                 });
                 ui.end_row();
@@ -1256,7 +1298,7 @@ fn barcode(ctx: &Context, app: &mut App) {
             ui.checkbox(&mut st.quiet_zone, "").on_hover_text("Blank margin scanners need around the code");
             ui.end_row();
             ui.label("Invert (dark materials)");
-            ui.checkbox(&mut st.invert, "").on_hover_text("Burn the light parts instead, for slate, anodised metal or dark wood");
+            ui.checkbox(&mut st.invert, "").on_hover_text("Burn the light parts instead, for slate, anodized metal or dark wood");
             ui.end_row();
         });
         match encode(st.kind, &st.text) {

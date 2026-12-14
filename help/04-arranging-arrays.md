@@ -4,11 +4,11 @@
 
 - Click to select; Shift or Ctrl adds. Drag left-to-right to select shapes fully inside the box, right-to-left to select anything touched.
 - Drag the handles to scale, the round handle above to rotate (Shift snaps to 15°). Arrow keys nudge by 1 mm (Shift: 10 mm).
-- Type exact position, size and angle in **Properties**. X and Y are the bottom-left corner of the selection by default; click another dot of the small 3 × 3 grid to use the centre or another corner. Sizes change from that point too. Tab moves between the boxes; a typed number is used when you press Enter or Tab, and a comma works as the decimal point.
+- Type exact position, size and angle in **Properties**. X and Y are the bottom-left corner of the selection by default; click another dot of the small 3 × 3 grid to use the center or another corner. Sizes change from that point too. Tab moves between the boxes; a typed number is used when you press Enter or Tab, and a comma works as the decimal point.
 
 ## Arrange
 
-Align, distribute, centre on the bed, bring to front or send to back, group and ungroup, and the arrays (grid, circular, along a path) — in the Arrange tab.
+Align, distribute, center on the bed, bring to front or send to back, group and ungroup, and the arrays (grid, circular, along a path) — in the Arrange tab.
 
 ## Nest
 
@@ -32,8 +32,8 @@ The result is previewed on the bed with how much of the sheet is used. **Apply**
 
 ## Arrays and patterns
 
-- **Grid Array**: columns, rows and spacing (centre to centre or padding between edges), with the total size shown.
-- **Circular Array**: copies around a centre — the bed centre, below the selection, or the last selected shape.
+- **Grid Array**: columns, rows and spacing (center to center or padding between edges), with the total size shown.
+- **Circular Array**: copies around a center — the bed center, below the selection, or the last selected shape.
 - **Pattern on Path**: copies along the last selected curve (number of copies or spacing, rotate and scale copies), following LightBurn's Copy Along Path.
 - **Align to Path**: moves the selected shapes onto a curve in their left-to-right order.
 

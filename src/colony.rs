@@ -32,7 +32,7 @@ fn ant_path() -> Option<&'static (PathData, BBox)> {
     .as_ref()
 }
 
-/// The ant mark `height` mm tall, centred on `c`.
+/// The ant mark `height` mm tall, centered on `c`.
 pub fn ant_mark(height: f64, c: P2, layer: usize) -> Option<Shape> {
     let (pd, b) = ant_path()?;
     let k = height / b.height();
@@ -63,12 +63,12 @@ fn ant_picture(height: f64, c: P2, layer: usize) -> Option<Shape> {
     Some(Shape::new(ShapeKind::Bitmap { w: w_mm, h: h_mm, data, adjust: ImageAdjust { dither: Dither::Jarvis, ..Default::default() } }, Xform::translate(c.x, c.y), layer))
 }
 
-/// Text `height` mm tall with its left end at `at` (baseline), or centred on `at.x`.
-fn text(doc: &mut Document, s: &str, at: P2, height: f64, centred: bool, layer: usize) {
-    doc.shapes.push(crate::calibrate::text_shape(s, height, at, centred, layer));
+/// Text `height` mm tall with its left end at `at` (baseline), or centered on `at.x`.
+fn text(doc: &mut Document, s: &str, at: P2, height: f64, centered: bool, layer: usize) {
+    doc.shapes.push(crate::calibrate::text_shape(s, height, at, centered, layer));
 }
 
-/// A QR code `size` mm wide centred on `c` (no quiet zone: the tile around it is blank).
+/// A QR code `size` mm wide centered on `c` (no quiet zone: the tile around it is blank).
 fn qr(text: &str, size: f64, c: P2, layer: usize) -> Option<Shape> {
     use crate::barcode::{encode_qr_compact, outlines, BarcodeState, Kind};
     let m = encode_qr_compact(text).ok()?;

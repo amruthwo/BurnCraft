@@ -106,7 +106,7 @@ impl Homography {
     }
 }
 
-/// Radial lens bend: where a straight-lens picture position (fractions, centred at 0.5) really is in a bent
+/// Radial lens bend: where a straight-lens picture position (fractions, centered at 0.5) really is in a bent
 /// picture. `aspect` is width ÷ height, so the bend is round; `k` is the bend at the picture's corners.
 pub fn distort(p: P2, k: f64, aspect: f64) -> P2 {
     if k == 0.0 {

@@ -400,7 +400,7 @@ pub fn trace_pixels(gray: &[u8], w: usize, h: usize, p: &TraceParams) -> Vec<Vec
                 continue;
             }
             pts.push(pts[0]);
-            // optimise (drop redundant points), then smooth
+            // optimize (drop redundant points), then smooth
             let mut pts = simplify(&pts, 0.25 + 0.5 * p.optimize.clamp(0.0, 4.0));
             for _ in 0..(p.smoothness.clamp(0.0, 4.0).round() as usize) {
                 pts = chaikin_closed(&pts);

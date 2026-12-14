@@ -5,13 +5,13 @@
 use crate::geom::*;
 use crate::model::*;
 
-fn neighbours(pd: &PathData, v: usize) -> (Option<usize>, Option<usize>) {
+fn neighbors(pd: &PathData, v: usize) -> (Option<usize>, Option<usize>) {
     let prev = pd.prims.iter().find(|p| p.b == v).map(|p| p.a);
     let next = pd.prims.iter().find(|p| p.a == v).map(|p| p.b);
     (prev, next)
 }
 
-/// Remove vertices, joining the neighbours of each removed run with a line.
+/// Remove vertices, joining the neighbors of each removed run with a line.
 pub fn delete(pd: &mut PathData, verts: &[usize]) -> bool {
     let mut vs: Vec<usize> = verts.iter().copied().filter(|v| *v < pd.verts.len()).collect();
     vs.sort();
@@ -20,7 +20,7 @@ pub fn delete(pd: &mut PathData, verts: &[usize]) -> bool {
         return false;
     }
     for &v in vs.iter().rev() {
-        let (prev, next) = neighbours(pd, v);
+        let (prev, next) = neighbors(pd, v);
         pd.prims.retain(|p| p.a != v && p.b != v);
         if let (Some(a), Some(b)) = (prev, next) {
             if a != b && a != v && b != v {
@@ -56,13 +56,13 @@ pub fn sort_prims(pd: &mut PathData) {
     pd.prims = out;
 }
 
-/// Make nodes smooth: curved segments on both sides with handles along the neighbour direction.
+/// Make nodes smooth: curved segments on both sides with handles along the neighbor direction.
 pub fn smooth(pd: &mut PathData, verts: &[usize]) {
     for &v in verts {
         if v >= pd.verts.len() {
             continue;
         }
-        let (prev, next) = neighbours(pd, v);
+        let (prev, next) = neighbors(pd, v);
         let p = pd.verts[v].p;
         let pp = prev.map(|i| pd.verts[i].p);
         let np = next.map(|i| pd.verts[i].p);
@@ -212,7 +212,7 @@ pub fn break_at(pd: &mut PathData, verts: &[usize]) {
     sort_prims(pd);
 }
 
-/// Grow a node selection to neighbouring nodes (Inkscape's scroll-to-expand).
+/// Grow a node selection to neighboring nodes (Inkscape's scroll-to-expand).
 pub fn grow(pd: &PathData, verts: &[usize]) -> Vec<usize> {
     let mut out: Vec<usize> = verts.to_vec();
     for p in &pd.prims {
@@ -235,7 +235,7 @@ pub fn shrink(pd: &PathData, verts: &[usize]) -> Vec<usize> {
         .iter()
         .copied()
         .filter(|v| {
-            let (a, b) = neighbours(pd, *v);
+            let (a, b) = neighbors(pd, *v);
             a.map(|a| verts.contains(&a)).unwrap_or(true) && b.map(|b| verts.contains(&b)).unwrap_or(true)
         })
         .collect()

@@ -43,8 +43,8 @@ actions! {
     ToolSelect: "Select", Select, "Sketch", "Select and move shapes. Drag left-to-right to pick shapes fully inside, right-to-left to pick anything touched", ["Escape"], ["Escape"];
     ToolPan: "Pan", Pan, "Sketch", "Drag the view. Middle- or right-drag pans with any tool; Space + drag too", [], ["Shift+P"];
     ToolLine: "Line", Line, "Sketch", "Draw lines: click points, double-click or Enter to finish, click the first point to close", ["Ctrl+L"], ["L"];
-    ToolRect: "Rectangle", Rect, "Sketch", "Draw a rectangle. Shift = square, Ctrl = from centre", ["Ctrl+R"], ["R"];
-    ToolEllipse: "Ellipse", Ellipse, "Sketch", "Draw an ellipse. Shift = circle, Ctrl = from centre", ["Ctrl+E"], ["C"];
+    ToolRect: "Rectangle", Rect, "Sketch", "Draw a rectangle. Shift = square, Ctrl = from center", ["Ctrl+R"], ["R"];
+    ToolEllipse: "Ellipse", Ellipse, "Sketch", "Draw an ellipse. Shift = circle, Ctrl = from center", ["Ctrl+E"], ["C"];
     ToolPolygon: "Polygon", Polygon, "Sketch", "Draw a regular polygon (sides in Properties)", [], ["Shift+G"];
     ToolText: "Text", Text, "Sketch", "Click to place text", ["Ctrl+T"], ["T"];
     ToolNodes: "Edit Nodes", Nodes, "Sketch", "Drag points of a path; double-click a point to delete it", ["Ctrl+`"], ["N"];
@@ -67,11 +67,11 @@ actions! {
     AlignRight: "Align Right", AlignRight, "Arrange", "Line up right edges", ["Alt+Right"], ["Alt+Right"];
     AlignTop: "Align Top", AlignTop, "Arrange", "Line up top edges", ["Alt+Up"], ["Alt+Up"];
     AlignBottom: "Align Bottom", AlignBottom, "Arrange", "Line up bottom edges", ["Alt+Down"], ["Alt+Down"];
-    AlignHCenter: "Align Centres (H)", AlignHCenter, "Arrange", "Line up horizontal centres", ["Alt+PgDown"], ["Alt+PgDown"];
-    AlignVCenter: "Align Centres (V)", AlignVCenter, "Arrange", "Line up vertical centres", ["Alt+PgUp"], ["Alt+PgUp"];
+    AlignHCenter: "Align Centers (H)", AlignHCenter, "Arrange", "Line up horizontal centers", ["Alt+PgDown"], ["Alt+PgDown"];
+    AlignVCenter: "Align Centers (V)", AlignVCenter, "Arrange", "Line up vertical centers", ["Alt+PgUp"], ["Alt+PgUp"];
     DistributeH: "Distribute H", DistributeH, "Arrange", "Even horizontal spacing", [], [];
     DistributeV: "Distribute V", DistributeV, "Arrange", "Even vertical spacing", [], [];
-    PageCenter: "Centre on Bed", PageCenter, "Arrange", "Move the selection to the middle of the work area", ["P"], ["Shift+C"];
+    PageCenter: "Center on Bed", PageCenter, "Arrange", "Move the selection to the middle of the work area", ["P"], ["Shift+C"];
     PushFront: "Bring to Front", Front, "Arrange", "Draw (and burn) this first", ["Ctrl+PgUp"], ["Ctrl+PgUp"];
     PushBack: "Send to Back", Back, "Arrange", "Draw (and burn) this last", ["Ctrl+PgDown"], ["Ctrl+PgDown"];
     ZoomIn: "Zoom In", ZoomIn, "View", "Zoom in", ["Ctrl+="], ["Ctrl+="];
@@ -94,8 +94,8 @@ actions! {
     LaserPause: "Pause", Pause, "Laser", "Pause / resume", [], [];
     LaserStop: "Stop", Stop, "Laser", "Stop now", ["Ctrl+Cancel"], [];
     ToolPen: "Pen / Curve", Pen, "Sketch", "Click for sharp points, click-and-drag for smooth curves. Enter or double-click finishes, click the first point to close", [], ["B"];
-    ToolArc: "Arc", Arc, "Sketch", "Draw arcs: 3-point, centre, or tangent (choose in the options bar)", [], ["A"];
-    ToolStar: "Star", Star, "Sketch", "Draw a star (points and depth in the options bar). Ctrl = from centre", [], [];
+    ToolArc: "Arc", Arc, "Sketch", "Draw arcs: 3-point, center, or tangent (choose in the options bar)", [], ["A"];
+    ToolStar: "Star", Star, "Sketch", "Draw a star (points and depth in the options bar). Ctrl = from center", [], [];
     Generators: "Generators", Generators, "Sketch", "Make a finger-joint box, a living hinge, a gear or a jigsaw puzzle", [], [];
     ToolTrim: "Trim", Trim, "Sketch", "Click a piece of a line to cut it back to the nearest crossings", [], ["Shift+T"];
     ToolFillet: "Fillet / Chamfer", Fillet, "Sketch", "Click corners to round (fillet) or bevel (chamfer) them; set size in the options bar", [], ["Shift+R"];
@@ -120,8 +120,8 @@ actions! {
     NodeCurve: "Make Curves", NodeCurve, "Nodes", "Turn segments between selected points into bendable curves", [], [];
     NodeInsert: "Insert Points", NodeInsert, "Nodes", "Add a point in the middle of each selected segment (M while editing points)", [], [];
     NodeBreak: "Break at Points", NodeBreak, "Nodes", "Split the path at the selected points (B while editing points)", [], [];
-    CircularArray: "Circular Array", CircArray, "Modify", "Copy the selection around a centre point", [], [];
-    ToolWand: "Magic Wand", Wand, "Image", "Click an image to select similar colours. Shift adds, Alt subtracts", [], ["W"];
+    CircularArray: "Circular Array", CircArray, "Modify", "Copy the selection around a center point", [], [];
+    ToolWand: "Magic Wand", Wand, "Image", "Click an image to select similar colors. Shift adds, Alt subtracts", [], ["W"];
     ToolLasso: "Lasso", Lasso, "Image", "Draw around part of an image to select it; Magnetic snaps to edges. Shift adds, Alt subtracts", [], ["Shift+L"];
     SelectionToPath: "Selection to Outline", SelOutline, "Image", "Turn the image selection into a vector outline", [], [];
     ClearSelection: "Clear Selection", Reset, "Image", "Drop the image selection", [], [];
@@ -130,7 +130,7 @@ actions! {
     SaveLayerDefaults: "Save Layer Defaults", Layers, "Laser", "Use this project's layer settings for every new project", [], [];
     VariableText: "Variable Text", VarText, "Laser", "Fill text from a .csv / .txt file, a serial number or the date, a new row each job", [], [];
     Camera: "Camera", Camera, "Laser", "Show the laser's camera picture on the bed, and line it up", [], [];
-    TestCalibrate: "Test & Calibrate", TestGrid, "Laser", "Make test designs: power × speed, cut-through, line interval, focus, kerf and fit, picture modes, colour on metal, fine detail", [], [];
+    TestCalibrate: "Test & Calibrate", TestGrid, "Laser", "Make test designs: power × speed, cut-through, line interval, focus, kerf and fit, picture modes, color on metal, fine detail", [], [];
     Materials: "Materials", Materials, "Laser", "Your saved settings for each material: apply them to layers, share them as a file", [], [];
     Rotary: "Rotary", Rotary, "Laser", "Burn around cylinders with a roller or chuck rotary", [], [];
     Nest: "Nest", Nest, "Arrange", "Move and rotate the selected shapes to fit tightly on the work area or another shape", [], [];
