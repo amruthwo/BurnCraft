@@ -1162,6 +1162,88 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
             }
         }
     });
+    macro_buttons(ui, app);
+}
+
+/// The machine's own G-code buttons under the console, and a small editor for them.
+fn macro_buttons(ui: &mut Ui, app: &mut App) {
+    let job_running = app.laser.progress.1 > 0 && app.laser.progress.0 < app.laser.progress.1;
+    let connected = app.laser.connected;
+    ui.separator();
+    ui.label(RichText::new("Macros").strong());
+    ui.horizontal_wrapped(|ui| {
+        let mut to_send: Option<(String, Vec<String>)> = None;
+        for m in &app.settings.device.macros {
+            let lines = m.lines();
+            let allowed = connected && !lines.is_empty() && (!job_running || m.during_job);
+            let name = if m.name.trim().is_empty() { "(unnamed)" } else { m.name.trim() };
+            let tip = if lines.is_empty() { "Empty: add G-code in Edit macros".to_string() } else { lines.join("\n") };
+            let r = ui
+                .add_enabled(allowed, egui::Button::new(name))
+                .on_hover_text(tip)
+                .on_disabled_hover_text(if !connected {
+                    "Connect the laser first"
+                } else if job_running && !m.during_job {
+                    "Blocked while a job is running (tick \"Allow during a job\" in Edit macros to change that)"
+                } else {
+                    "Nothing to send: add G-code in Edit macros"
+                });
+            if r.clicked() {
+                to_send = Some((name.to_string(), lines));
+            }
+        }
+        if let Some((name, lines)) = to_send {
+            app.laser.log(format!("> [{name}]"));
+            for l in &lines {
+                app.laser.log(format!("> {l}"));
+            }
+            app.laser.send(Cmd::Send(lines));
+        }
+    });
+    let before = app.settings.device.macros.clone();
+    egui::CollapsingHeader::new("Edit macros").id_salt("edit_macros").show(ui, |ui| {
+        let macros = &mut app.settings.device.macros;
+        let (mut remove, mut up): (Option<usize>, Option<usize>) = (None, None);
+        let n = macros.len();
+        for (i, m) in macros.iter_mut().enumerate() {
+            ui.push_id(i, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut m.name).hint_text("Button name").desired_width(110.0));
+                    if ui.add_enabled(i > 0, egui::Button::new("↑").small()).on_hover_text("Move earlier").clicked() {
+                        up = Some(i);
+                    }
+                    if ui.add_enabled(i + 1 < n, egui::Button::new("↓").small()).on_hover_text("Move later").clicked() {
+                        up = Some(i + 1);
+                    }
+                    if ui.add(egui::Button::new("✕").small()).on_hover_text("Delete this macro").clicked() {
+                        remove = Some(i);
+                    }
+                });
+                ui.add(egui::TextEdit::multiline(&mut m.gcode).hint_text("G-code, one command per line, e.g. M8").code_editor().desired_rows(2).desired_width(f32::INFINITY));
+                ui.checkbox(&mut m.during_job, "Allow during a job").on_hover_text("Off by default: a stray move in the middle of a burn ruins the work. Turn on for harmless ones such as air assist.");
+            });
+            ui.add_space(4.0);
+        }
+        if let Some(i) = up {
+            macros.swap(i - 1, i);
+        }
+        if let Some(i) = remove {
+            macros.remove(i);
+        }
+        if ui.button("+ Add macro").clicked() {
+            macros.push(crate::gcode::Macro { name: "New macro".into(), ..Default::default() });
+        }
+        ui.label(RichText::new("Macros belong to this laser. Blank lines and lines starting with ; are skipped.").size(11.0));
+    });
+    // saved once typing has finished, not on every key
+    let dirty_id = ui.make_persistent_id("macros_unsaved");
+    if app.settings.device.macros != before {
+        ui.data_mut(|d| d.insert_temp(dirty_id, true));
+    }
+    if ui.data(|d| d.get_temp::<bool>(dirty_id).unwrap_or(false)) && !ui.input(|i| i.pointer.any_down()) && !ui.ctx().egui_wants_keyboard_input() {
+        ui.data_mut(|d| d.insert_temp(dirty_id, false));
+        app.save_settings(ui.input(|i| i.time));
+    }
 }
 
 /// Start from: where Frame, Start and Save G-code put the job on the laser.

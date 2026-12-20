@@ -1050,7 +1050,8 @@ impl App {
             Ok((devs, notes)) => {
                 let d = devs[0].clone();
                 let keep_port = std::mem::take(&mut self.settings.device.port);
-                self.settings.device = crate::gcode::Device { port: keep_port, origin: self.settings.device.origin, ..d };
+                let keep_macros = std::mem::take(&mut self.settings.device.macros);
+                self.settings.device = crate::gcode::Device { port: keep_port, macros: keep_macros, origin: self.settings.device.origin, ..d };
                 self.save_settings(now);
                 self.touch();
                 let more = if devs.len() > 1 { format!(" ({} more in the file)", devs.len() - 1) } else { String::new() };
