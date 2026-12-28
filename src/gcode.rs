@@ -645,6 +645,11 @@ pub fn build_job(doc: &Document, dev: &Device, only: Option<&[usize]>) -> Job {
 
 /// Build the job, placed on the laser as `place` says (Start from).
 pub fn build_job_placed(doc: &Document, dev: &Device, only: Option<&[usize]>, place: &Placement) -> Job {
+    // the notes in a job file stay in English
+    crate::lang::english(|| build_job_english(doc, dev, only, place))
+}
+
+fn build_job_english(doc: &Document, dev: &Device, only: Option<&[usize]>, place: &Placement) -> Job {
     let mut em = Emitter { dev, bed: place.bed, frequency: 0.0, pulse_width: None, tab_points: Vec::new(), out: String::new(), pos: place.start, moves: Vec::new(), cut_len: 0.0, travel_len: 0.0, secs: 0.0, cut_secs: 0.0, travel_secs: 0.0, last_f: -1.0, last_s: -1.0 };
     em.out.push_str(&format!("; BurnCraft {} - GRBL G-code\n; Device: {} ({} x {} mm)\n", env!("CARGO_PKG_VERSION"), dev.name, dev.width, dev.height));
     // Header: "G00 G17 G40 " (rapid, XY plane, no cutter compensation) + G21 (G20 in inches) + G54,

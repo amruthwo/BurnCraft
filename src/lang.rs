@@ -71,7 +71,7 @@ pub fn start(code: &str) {
 
 /// Is a translation in use that no speaker has checked?
 pub fn is_draft() -> bool {
-    CURRENT.read().ok().and_then(|c| *c).is_some_and(|c| !c.reviewed)
+    current().is_some_and(|c| !c.reviewed)
 }
 
 /// The computer's language, when there's a checked translation for it. An unchecked one has to be chosen.
@@ -101,9 +101,22 @@ pub fn is_safety(key: &str) -> bool {
     ["emergency stop", "on scrap", "not yet tested", "tested on a real", "tried on a real", "experimental", "stay with the laser", "beam", "eye protection", "unattended", "may not get through", "stop button", "power switch", "wrong power", "small steps", "low power", "an alarm", "frame first", "doesn't know"].iter().any(|w| k.contains(w))
 }
 
+#[cfg(test)]
+thread_local! {
+    /// A language for one test only: `CURRENT` would change the text under the tests running beside it.
+    static TEST_LANGUAGE: Cell<Option<&'static Catalog>> = const { Cell::new(None) };
+}
+
+fn current() -> Option<&'static Catalog> {
+    #[cfg(test)]
+    return TEST_LANGUAGE.get();
+    #[cfg(not(test))]
+    CURRENT.read().ok().and_then(|c| *c)
+}
+
 /// The text in the interface language, or as it is.
 pub fn tr(key: &str) -> &str {
-    let Some(c) = CURRENT.read().ok().and_then(|c| *c) else { return key };
+    let Some(c) = current() else { return key };
     if ENGLISH.get() || (!c.reviewed && is_safety(key)) {
         return key;
     }
@@ -266,6 +279,57 @@ mod tests {
         assert_eq!(put("{0}: {n}!", &a), "bed {n}: 3!");
         assert_eq!(put("a {b} { }", &a), "a {b} { }");
         assert_eq!(tf!("{n} of {0}", n = 1, 0 = "x"), "1 of x");
+    }
+
+    /// What the laser gets, what's saved and what's engraved must not depend on the interface language.
+    #[test]
+    fn job_files_projects_and_labels_are_the_same_in_every_language() {
+        use crate::{calibrate, colony, gcode, k40, lbrn, r1, ruida};
+        fn everything() -> Vec<(String, Vec<u8>)> {
+            let mut out = Vec::new();
+            for c in gcode::Controller::ALL {
+                let dev = if c == gcode::Controller::BambuR1 { r1::tests::device() } else { gcode::Device { controller: c, ..Default::default() } };
+                let mut docs = vec![("demo".to_string(), crate::app::demo_document(&dev))];
+                // the demo's picture makes a very long job: leave it out
+                docs[0].1.shapes.retain(|s| !matches!(s.kind, crate::model::ShapeKind::Bitmap { .. }));
+                if c == gcode::Controller::Grbl {
+                    for kind in calibrate::TestKind::ALL.into_iter().filter(|k| *k != calibrate::TestKind::Dither) {
+                        let p = calibrate::TestParams { kind, ..Default::default() };
+                        let test = calibrate::generate(&p, &dev);
+                        docs.push((format!("{kind:?}"), test.clone()));
+                        docs.push((format!("{kind:?} tile"), colony::on_tile(test, "Test", &calibrate::params_code(&p, 1, "2026-01-01"), 1, "2026-01-01").0));
+                    }
+                }
+                for (name, doc) in docs {
+                    let job = gcode::build_job(&doc, &dev, None);
+                    let what = format!("{} {name}", c.id());
+                    out.push((format!("{what} rd"), ruida::rd_file(&job, &dev)));
+                    out.push((format!("{what} egv"), k40::job_egv(&job, &dev)));
+                    if c == gcode::Controller::BambuR1 {
+                        out.push((format!("{what} r1"), format!("{:?}", r1::file(&job, &dev).map_err(|_| "refused")).into_bytes()));
+                    }
+                    out.push((format!("{what} frame"), gcode::frame_gcode(&job, 100.0).unwrap_or_default().join("\n").into_bytes()));
+                    out.push((format!("{what} gcode"), job.gcode.into_bytes()));
+                    out.push((format!("{what} project"), lbrn::save_string(&doc, &[]).into_bytes()));
+                }
+            }
+            out
+        }
+        let english = everything();
+        for c in catalogs() {
+            TEST_LANGUAGE.set(Some(c));
+            assert_ne!(tr("Save"), "Save", "{} is in use", c.code);
+            let other = everything();
+            TEST_LANGUAGE.set(None);
+            assert_eq!(english.len(), other.len());
+            for ((what, a), (_, b)) in english.iter().zip(&other) {
+                if a != b {
+                    let (a, b) = (String::from_utf8_lossy(a), String::from_utf8_lossy(b));
+                    let line = a.lines().zip(b.lines()).find(|(x, y)| x != y);
+                    panic!("{}: {what} differs from English: {line:?}", c.code);
+                }
+            }
+        }
     }
 
     #[test]

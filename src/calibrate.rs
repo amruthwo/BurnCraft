@@ -186,6 +186,11 @@ fn f(v: f64) -> String {
 
 /// Make the test design, centered on the work area of `dev`.
 pub fn generate(p: &TestParams, dev: &crate::gcode::Device) -> Document {
+    // engraved: always in English
+    crate::lang::english(|| generate_english(p, dev))
+}
+
+fn generate_english(p: &TestParams, dev: &crate::gcode::Device) -> Document {
     let mut doc = Document::default();
     // plain settings to start from, not the user's saved layer defaults (extra passes, kerf, Z offset…)
     doc.cuts = [CELLS, LABELS, PICTURES].into_iter().map(CutSetting::new).collect();
@@ -410,6 +415,11 @@ pub fn center_on_bed(doc: &mut Document, dev: &crate::gcode::Device) {
 
 /// The test's settings as text for a Colony tile's QR code.
 pub fn params_code(p: &TestParams, serial: u32, date: &str) -> String {
+    // engraved: always in English
+    crate::lang::english(|| params_code_english(p, serial, date))
+}
+
+fn params_code_english(p: &TestParams, serial: u32, date: &str) -> String {
     let r = |r: &Range, unit: &str| format!("{}-{}{unit} in {}", f(r.min), f(r.max), r.steps.clamp(1, 50));
     let what = match p.kind {
         TestKind::PowerSpeed => format!("{} power {} speed {}", p.mode.label(), r(&p.power, "%"), r(&p.speed, "mm/s")),
