@@ -161,8 +161,13 @@ later version. See [LICENSE](LICENSE).
 - Galvo (JCZ / LMC board) support and the EZCad2 file layout follow the open-source
   [MeerK40t](https://github.com/meerk40t/meerk40t) project (MIT license).
 - Their license notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
-- Contributors: [@0xF1o](https://github.com/0xF1o) (GRBL lasers over Web Serial in the browser) and
+- Contributors: [@0xF1o](https://github.com/0xF1o) (GRBL lasers over Web Serial in the browser),
+  [@gammasugarzas](https://github.com/gammasugarzas) (macro buttons) and
   [@3ddruck12](https://github.com/3ddruck12) (the machine origin setting's idea and design). Thank you!
+- Reports that shaped BurnCraft: [@adman234](https://github.com/adman234) (what was wrong with Ruida network jobs),
+  [@matteo-bottero](https://github.com/matteo-bottero) (Marlin's problems and how Snapmaker 2.0 works),
+  [@Toomanyhurdles](https://github.com/Toomanyhurdles) (Ruida's missing Stop, and an outdated dependency) and
+  [@fodiator](https://github.com/fodiator) (Z buttons). Thank you!
 - SVG files are read with [usvg](https://github.com/linebender/resvg) (MIT / Apache-2.0).
 - PDF files are read and written with [lopdf](https://github.com/J-F-Liu/lopdf) (MIT), `.burn` files use
   [zip](https://github.com/zip-rs/zip2) (MIT), and PNG export draws with
