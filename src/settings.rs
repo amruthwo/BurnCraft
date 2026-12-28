@@ -314,7 +314,7 @@ impl Settings {
             "ui_scale": self.ui_scale,
             "units": if self.units == Units::Mm { "mm" } else { "in" },
             "keymap": self.keymap.to_json(),
-            "device": { "name": d.name, "width": d.width, "height": d.height, "origin": d.origin, "s_max": d.s_max, "rapid_speed": d.rapid_speed, "baud": d.baud, "port": d.port, "dynamic_power": d.dynamic_power, "controller": d.controller.id(), "ip": d.ip, "board": d.board, "galvo": serde_json::to_value(&d.galvo).unwrap_or(Value::Null), "rotary": serde_json::to_value(&d.rotary).unwrap_or(Value::Null),
+            "device": { "name": d.name, "width": d.width, "height": d.height, "origin": d.origin, "s_max": d.s_max, "rapid_speed": d.rapid_speed, "baud": d.baud, "port": d.port, "dynamic_power": d.dynamic_power, "controller": d.controller.id(), "ip": d.ip, "board": d.board, "galvo": serde_json::to_value(&d.galvo).unwrap_or(Value::Null), "rotary": serde_json::to_value(&d.rotary).unwrap_or(Value::Null), "macros": serde_json::to_value(&d.macros).unwrap_or(Value::Null),
                 "inner_first": d.opt.inner_first, "reduce_travel": d.opt.reduce_travel, "best_direction": d.opt.best_direction, "best_start": d.opt.best_start },
             "mcp": { "command": self.mcp.command, "args": self.mcp.args, "tool": self.mcp.tool, "instructions": self.mcp.instructions },
             "recent": self.recent,
@@ -391,6 +391,9 @@ impl Settings {
             if let Some(r) = d.get("rotary").and_then(|r| serde_json::from_value(r.clone()).ok()) {
                 dv.rotary = r;
             }
+            if let Some(m) = d.get("macros").and_then(|m| serde_json::from_value(m.clone()).ok()) {
+                dv.macros = m;
+            }
             dv.board = t(d, "board").filter(|b| crate::k40::BOARDS.contains(&b.as_str())).unwrap_or_else(|| "M2".into());
             dv.opt.inner_first = b(d, "inner_first").unwrap_or(dv.opt.inner_first);
             dv.opt.reduce_travel = b(d, "reduce_travel").unwrap_or(dv.opt.reduce_travel);
@@ -463,6 +466,15 @@ impl Settings {
 #[cfg(test)]
 mod number_tests {
     use super::*;
+    #[test]
+    fn macros_survive_saving_and_skip_comments() {
+        let mut s = Settings::default();
+        s.device.macros.push(crate::gcode::Macro { name: "Air on".into(), gcode: "; air\nM8\n\n  G4 P1 ".into(), during_job: true });
+        let back = Settings::from_json(&s.to_json());
+        assert_eq!(back.device.macros, s.device.macros);
+        assert_eq!(back.device.macros[0].lines(), vec!["M8".to_string(), "G4 P1".to_string()]);
+        assert!(Settings::from_json(&serde_json::json!({})).device.macros.is_empty());
+    }
     #[test]
     fn typed_numbers_in_mm_and_inches() {
         for (t, v) in [("225.5", 225.5), ("0.25", 0.25), (".5", 0.5), ("1,5", 1.5), ("-.5", -0.5), ("−3", -3.0), (" 12 mm", 12.0), ("2.5in", 2.5), ("35 %", 35.0), ("1e2", 100.0)] {

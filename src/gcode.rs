@@ -220,8 +220,29 @@ impl Default for CutOptimize {
     }
 }
 
+/// A button in the Laser panel that sends its G-code lines to the laser (one machine's own shortcuts: air assist,
+/// go to a spot, a test pulse...).
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Macro {
+    pub name: String,
+    /// One command per line; blank lines and `;` comment lines are skipped when it runs.
+    pub gcode: String,
+    /// May run while a job is streaming (air assist on/off); the rest are blocked then.
+    pub during_job: bool,
+}
+
+impl Macro {
+    /// The lines to send: trimmed, with blanks and comments dropped.
+    pub fn lines(&self) -> Vec<String> {
+        self.gcode.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with(';')).map(String::from).collect()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Device {
+    /// Laser-panel macro buttons for this machine.
+    pub macros: Vec<Macro>,
     pub controller: Controller,
     /// Network address of a Ruida (or other network) controller.
     pub ip: String,
@@ -248,7 +269,7 @@ pub struct Device {
 
 impl Default for Device {
     fn default() -> Self {
-        Device { controller: Controller::Grbl, ip: String::new(), opt: CutOptimize::default(), name: "GRBL laser".into(), width: LBDEV_DEFAULT_WIDTH, height: LBDEV_DEFAULT_HEIGHT, origin: [0, 0], s_max: 1000.0, rapid_speed: 100.0, baud: 115200, port: String::new(), dynamic_power: true, board: "M2".into(), galvo: Default::default(), rotary: Default::default() }
+        Device { macros: Vec::new(), controller: Controller::Grbl, ip: String::new(), opt: CutOptimize::default(), name: "GRBL laser".into(), width: LBDEV_DEFAULT_WIDTH, height: LBDEV_DEFAULT_HEIGHT, origin: [0, 0], s_max: 1000.0, rapid_speed: 100.0, baud: 115200, port: String::new(), dynamic_power: true, board: "M2".into(), galvo: Default::default(), rotary: Default::default() }
     }
 }
 
