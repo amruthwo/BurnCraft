@@ -381,6 +381,10 @@ fn call_tool(name: &str, a: &Value) -> Value {
             match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| crate::lbrn::load_str(&t)) {
                 Ok(l) => {
                     let dev = crate::settings::Settings::load().device;
+                    if dev.controller == crate::gcode::Controller::BambuR1 {
+                        // its file needs the focus height for the material on the bed, checked by a person
+                        return text_result("Save Bambu Lab R1 jobs in BurnCraft itself (Laser panel): they need the material's thickness.".into(), true);
+                    }
                     let job = crate::gcode::build_job(&l.doc, &dev, None);
                     // in the laser's numbers (Settings → Laser → Origin); a rotary isn't used here
                     let axes = if dev.controller.family() == crate::gcode::Family::GCode { crate::gcode::Axes::of(&dev, false) } else { Default::default() };

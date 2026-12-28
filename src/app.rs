@@ -417,6 +417,8 @@ pub struct App {
     pub materials_dirty: bool,
     pub save_material: Option<crate::matwin::SaveMaterial>,
     pub win_nest: bool,
+    /// Waiting for "this laser type is untested" to be accepted, then this runs.
+    pub confirm_untested: Option<Action>,
     /// A nest being worked out.
     pub nest_job: Option<crate::nest::running::Running>,
     /// The nest result being previewed, and the document revision it was made for.
@@ -595,6 +597,7 @@ impl App {
             materials_dirty: false,
             save_material: None,
             win_nest: false,
+            confirm_untested: None,
             rename: None,
             rename_click: None,
             autosave: crate::autosave::Autosave::new(crate::autosave::Store::none()),
@@ -777,6 +780,9 @@ impl App {
             // galvo: no homing, pause or job file; Stop always reaches the board
             Action::LaserHome | Action::LaserPause | Action::ExportGcode if self.settings.device.controller == gcode::Controller::EzCad2 => false,
             Action::LaserStop if self.settings.device.controller == gcode::Controller::EzCad2 => cfg!(usb_lasers),
+            // the R1 only takes files, sent by Bambu Suite
+            Action::LaserStart | Action::LaserFrame | Action::LaserHome | Action::LaserPause if self.settings.device.controller == gcode::Controller::BambuR1 => false,
+            Action::LaserConnect if self.settings.device.controller == gcode::Controller::BambuR1 => self.laser.connected,
             // a Ruida is reached over the network for each command, so there's nothing to connect first
             Action::LaserHome | Action::LaserPause | Action::LaserStop if self.settings.device.controller == gcode::Controller::Ruida => !cfg!(target_arch = "wasm32") && !self.settings.device.ip.trim().is_empty(),
             Action::LaserHome | Action::LaserPause | Action::LaserStop => self.laser.connected,
@@ -1049,13 +1055,14 @@ impl App {
     }
 
     /// Set up the laser from a LightBurn device profile (.lbdev); the first laser in the file is used.
-    pub fn import_lbdev(&mut self, text: &str, now: f64) {
-        match crate::gcode::devices_from_lbdev(text) {
+    /// Bambu's R1 profile (.lbvendor) is a zip with one inside.
+    pub fn import_lbdev(&mut self, bytes: &[u8], now: f64) {
+        match crate::r1::device_text(bytes).and_then(|t| crate::gcode::devices_from_lbdev(&t)) {
             Ok((devs, notes)) => {
                 let d = devs[0].clone();
                 let keep_port = std::mem::take(&mut self.settings.device.port);
                 let keep_macros = std::mem::take(&mut self.settings.device.macros);
-                self.settings.device = crate::gcode::Device { port: keep_port, macros: keep_macros, has_z: self.settings.device.has_z, origin: self.settings.device.origin, ..d };
+                self.settings.device = crate::gcode::Device { port: keep_port, macros: keep_macros, has_z: self.settings.device.has_z, origin: if d.controller == gcode::Controller::BambuR1 { [0, 0] } else { self.settings.device.origin }, ..d };
                 self.save_settings(now);
                 self.touch();
                 let more = if devs.len() > 1 { format!(" ({} more in the file)", devs.len() - 1) } else { String::new() };
@@ -1099,7 +1106,7 @@ impl App {
         match purpose {
             Pick::Open => self.open_bytes(name, bytes, path, now),
             Pick::Import => self.import_bytes(name, bytes, now),
-            Pick::Lbdev => self.import_lbdev(&String::from_utf8_lossy(&bytes), now),
+            Pick::Lbdev => self.import_lbdev(&bytes, now),
             Pick::Materials => match crate::materials::Library::from_json(&String::from_utf8_lossy(&bytes)) {
                 Ok(l) => {
                     let (added, replaced) = self.materials.merge(l);
@@ -1253,7 +1260,7 @@ impl App {
         let dev = &self.settings.device;
         let js = self.settings.job_start;
         let mut p = gcode::Placement::absolute(dev);
-        if dev.controller.family() != gcode::Family::GCode {
+        if dev.controller.family() != gcode::Family::GCode || dev.controller == gcode::Controller::BambuR1 {
             return Ok(p);
         }
         p.anchor = js.anchor;
@@ -1435,7 +1442,7 @@ impl App {
     /// out, with the Axes for a file or an idle laser. Other lasers keep their own way (Axes default).
     pub fn gcode_axes(&self) -> gcode::Axes {
         let d = &self.settings.device;
-        if d.controller.family() != gcode::Family::GCode {
+        if d.controller.family() != gcode::Family::GCode || d.controller == gcode::Controller::BambuR1 {
             return gcode::Axes::default();
         }
         gcode::Axes::of(d, self.rotary_on() && d.rotary.axis == crate::rotary::RotaryAxis::Y)
@@ -1530,8 +1537,8 @@ impl App {
     /// Open a project (or hand pictures, device profiles and EZCad files to import).
     pub fn open_bytes(&mut self, name: &str, bytes: Vec<u8>, path: Option<PathBuf>, now: f64) {
         let ext = std::path::Path::new(name).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-        if ext == "lbdev" {
-            self.import_lbdev(&String::from_utf8_lossy(&bytes), now);
+        if matches!(ext.as_str(), "lbdev" | "lbvendor" | "lbzip") {
+            self.import_lbdev(&bytes, now);
             return;
         }
         if ext == "csv" || ext == "txt" {
@@ -1816,9 +1823,24 @@ impl App {
 
     // ------------------------------------------------------------ commands
 
+    /// Would this drive (or write a job for) a laser type nobody has tried yet, before the user has been told?
+    fn asks_first(&self, a: Action) -> bool {
+        let d = &self.settings.device;
+        let reaches_a_laser = match a {
+            Action::ExportGcode => true,
+            Action::LaserStart | Action::LaserFrame => if d.controller == gcode::Controller::Ruida { !d.ip.trim().is_empty() } else { self.laser.connected },
+            _ => false,
+        };
+        reaches_a_laser && d.controller.untested() && !self.settings.untested_ok.iter().any(|c| c == d.controller.id())
+    }
+
     pub fn run(&mut self, a: Action, ctx: &egui::Context) {
         let now = ctx.input(|i| i.time);
         if !self.enabled(a) {
+            return;
+        }
+        if self.asks_first(a) {
+            self.confirm_untested = Some(a);
             return;
         }
         let sel = self.sel.clone();
@@ -1829,7 +1851,7 @@ impl App {
                 }
                 self.new_doc();
             }
-            Action::Open => self.pick_file(Pick::Open, "Projects (.burn, .lbrn2), drawings, device profiles, EZCad2", &["burn", "lbrn2", "lbrn", "svg", "dxf", "pdf", "lbdev", "ezd"], now),
+            Action::Open => self.pick_file(Pick::Open, "Projects (.burn, .lbrn2), drawings, device profiles, EZCad2", &["burn", "lbrn2", "lbrn", "svg", "dxf", "pdf", "lbdev", "lbvendor", "lbzip", "ezd"], now),
             Action::Import => self.pick_file(Pick::Import, "SVG, DXF, PDF, images, projects, EZCad2", &["svg", "dxf", "pdf", "png", "jpg", "jpeg", "bmp", "gif", "webp", "tif", "tiff", "burn", "lbrn2", "lbrn", "ezd"], now),
             // a .burn or .lbrn2 file it came from is saved again in its format; otherwise Save As asks
             Action::Save => match self.path.clone() {
@@ -1837,6 +1859,28 @@ impl App {
                 _ => self.run(Action::SaveAs, ctx),
             },
             Action::SaveAs => self.save_as(now),
+            Action::ExportGcode if self.settings.device.controller == gcode::Controller::BambuR1 => {
+                let job = self.machine_job();
+                match crate::r1::file(&job, &self.settings.device) {
+                    Ok(g) => {
+                        let name = self.gcode_file_name(job.seconds);
+                        match self.save_file("G-code for Bambu Suite", &["gcode"], &name, g.as_bytes()) {
+                            Ok(_) => {
+                                let f = self.settings.device.r1.focus;
+                                let what = if f.measured { format!("a measured distance of {} mm", fmt_num(f.distance)) } else { format!("{} mm material on the slats", fmt_num(f.thickness)) };
+                                self.toast(format!("Saved for {what}. In Bambu Suite: File → Import → Send Print File."), now);
+                            }
+                            Err(Some(e)) => self.error(format!("Could not save G-code: {e}"), now),
+                            Err(None) => {}
+                        }
+                        if job.skipped_outside > 0 {
+                            self.error(format!("{} shape(s) outside the bed were left out of the G-code.", job.skipped_outside), now);
+                        }
+                    }
+                    Err(e) => self.error(e, now),
+                }
+                self.job = Some(job);
+            }
             Action::ExportGcode => {
                 // a G-code file is placed as Start from says (Current position: from wherever the head is
                 // when the file runs)
@@ -3094,6 +3138,51 @@ mod ruida_tests {
             nowhere.run(a, &ctx);
             assert!(nowhere.net_job.is_none() && nowhere.job.is_some());
         }
+    }
+}
+
+#[cfg(test)]
+mod untested_tests {
+    use crate::actions::Action;
+    use crate::gcode::Controller;
+
+    #[test]
+    fn untested_lasers_ask_once_before_the_first_job() {
+        let ctx = egui::Context::default();
+        let mut app = super::App::new(crate::settings::Settings::default());
+        app.settings.device.controller = Controller::Ruida;
+        app.settings.device.ip = "192.0.2.1".into();
+        app.doc = super::demo_document(&app.settings.device);
+        for a in [Action::LaserStart, Action::LaserFrame, Action::ExportGcode] {
+            app.confirm_untested = None;
+            app.run(a, &ctx);
+            assert!(app.confirm_untested == Some(a) && app.net_job.is_none() && app.job.is_none());
+        }
+        // stopping never waits for an answer, and a tested laser isn't asked about
+        assert!(!app.asks_first(Action::LaserStop) && !app.asks_first(Action::LaserPause));
+        app.settings.untested_ok = vec!["ruida".into()];
+        assert!(!app.asks_first(Action::LaserStart));
+        app.settings.device.controller = Controller::Marlin;
+        app.laser.connected = true;
+        assert!(app.asks_first(Action::LaserStart), "each type asks for itself");
+        app.settings.device.controller = Controller::Grbl;
+        assert!(!app.asks_first(Action::LaserStart) && !app.asks_first(Action::ExportGcode));
+    }
+
+    #[test]
+    fn the_r1_only_saves_files() {
+        let mut app = super::App::new(crate::settings::Settings::default());
+        app.settings.device.origin = [2, 2];
+        app.import_lbdev(crate::r1::tests::lbdev().to_string().as_bytes(), 0.0);
+        assert_eq!((app.settings.device.controller, app.settings.device.origin), (Controller::BambuR1, [0, 0]));
+        app.doc = super::demo_document(&app.settings.device);
+        assert!(app.enabled(Action::ExportGcode));
+        for a in [Action::LaserStart, Action::LaserFrame, Action::LaserHome, Action::LaserPause, Action::LaserStop, Action::LaserConnect] {
+            assert!(!app.enabled(a));
+        }
+        // a laser that's still connected can always be stopped
+        app.laser.connected = true;
+        assert!(app.enabled(Action::LaserStop) && app.enabled(Action::LaserConnect));
     }
 }
 

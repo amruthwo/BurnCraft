@@ -75,7 +75,11 @@ with **Preview** and **Frame** at low power before burning it for real.
   board). Galvo lasers with an EZCad2 / JCZ (LMC) board over USB: fiber, UV and CO2 sources, lens correction
   files, red-pointer framing (not yet tested on a real machine). Ruida DSP controllers: save `.rd` files or send,
   frame, pause and stop jobs over the network (not yet tested on a real machine). Marlin and Snapmaker 2.0 over
-  USB (also not yet tested on real machines). Z buttons and your own G-code macro buttons. Shapes outside the bed are left out.
+  USB (also not yet tested on real machines). Bambu Lab R1: experimental G-code files for Bambu Suite, using the
+  profile Bambu publishes (not yet tested on a real machine). Z buttons and your own G-code macro buttons. Shapes outside the bed are left out.
+* **Testers wanted:** if you have a Ruida, Marlin, Snapmaker 2.0 or Bambu Lab R1 laser, please
+  [tell us how it went](https://github.com/amruthwo/BurnCraft/issues/new?template=hardware_test.yml), good or bad.
+  Issues and pull requests are welcome.
 * Test & Calibrate: power × speed grids, cut-through ladders, line interval, focus ramp, kerf and fit, picture
   modes, color on metal (MOPA) and fine detail tests, each square with its own settings; a material library to
   save the settings that worked, apply them to layers and share them as a file.

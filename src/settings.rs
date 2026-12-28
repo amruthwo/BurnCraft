@@ -131,6 +131,8 @@ pub struct Settings {
     pub device: Device,
     pub mcp: McpConfig,
     pub recent: Vec<String>,
+    /// Untested laser types (`Controller::id`) whose warning has been accepted.
+    pub untested_ok: Vec<String>,
     pub snap_grid: bool,
     pub snap_points: bool,
     pub grid_step: f64,
@@ -237,6 +239,7 @@ impl Default for Settings {
             device: Device::default(),
             mcp: McpConfig::default(),
             recent: Vec::new(),
+            untested_ok: Vec::new(),
             snap_grid: true,
             snap_points: true,
             grid_step: 10.0,
@@ -314,10 +317,11 @@ impl Settings {
             "ui_scale": self.ui_scale,
             "units": if self.units == Units::Mm { "mm" } else { "in" },
             "keymap": self.keymap.to_json(),
-            "device": { "name": d.name, "width": d.width, "height": d.height, "origin": d.origin, "s_max": d.s_max, "rapid_speed": d.rapid_speed, "baud": d.baud, "port": d.port, "dynamic_power": d.dynamic_power, "controller": d.controller.id(), "has_z": d.has_z, "ip": d.ip, "board": d.board, "galvo": serde_json::to_value(&d.galvo).unwrap_or(Value::Null), "rotary": serde_json::to_value(&d.rotary).unwrap_or(Value::Null), "macros": serde_json::to_value(&d.macros).unwrap_or(Value::Null),
+            "device": { "name": d.name, "width": d.width, "height": d.height, "origin": d.origin, "s_max": d.s_max, "rapid_speed": d.rapid_speed, "baud": d.baud, "port": d.port, "dynamic_power": d.dynamic_power, "controller": d.controller.id(), "has_z": d.has_z, "ip": d.ip, "board": d.board, "galvo": serde_json::to_value(&d.galvo).unwrap_or(Value::Null), "rotary": serde_json::to_value(&d.rotary).unwrap_or(Value::Null), "macros": serde_json::to_value(&d.macros).unwrap_or(Value::Null), "r1": serde_json::to_value(&d.r1).unwrap_or(Value::Null),
                 "inner_first": d.opt.inner_first, "reduce_travel": d.opt.reduce_travel, "best_direction": d.opt.best_direction, "best_start": d.opt.best_start },
             "mcp": { "command": self.mcp.command, "args": self.mcp.args, "tool": self.mcp.tool, "instructions": self.mcp.instructions },
             "recent": self.recent,
+            "untested_ok": self.untested_ok,
             "snap_grid": self.snap_grid,
             "snap_points": self.snap_points,
             "grid_step": self.grid_step,
@@ -391,6 +395,9 @@ impl Settings {
             if let Some(r) = d.get("rotary").and_then(|r| serde_json::from_value(r.clone()).ok()) {
                 dv.rotary = r;
             }
+            if let Some(r) = d.get("r1").and_then(|r| serde_json::from_value(r.clone()).ok()) {
+                dv.r1 = r;
+            }
             dv.has_z = b(d, "has_z").unwrap_or(false);
             if let Some(m) = d.get("macros").and_then(|m| serde_json::from_value(m.clone()).ok()) {
                 dv.macros = m;
@@ -406,6 +413,9 @@ impl Settings {
             s.mcp.args = t(m, "args").unwrap_or_default();
             s.mcp.tool = t(m, "tool").unwrap_or(s.mcp.tool.clone());
             s.mcp.instructions = t(m, "instructions").unwrap_or(s.mcp.instructions.clone());
+        }
+        if let Some(r) = v.get("untested_ok").and_then(|r| r.as_array()) {
+            s.untested_ok = r.iter().filter_map(|x| x.as_str().map(String::from)).collect();
         }
         if let Some(r) = v.get("recent").and_then(|r| r.as_array()) {
             s.recent = r.iter().filter_map(|x| x.as_str().map(|x| x.to_string())).collect();

@@ -1,0 +1,63 @@
+# "I tried it on a real laser" form, linked from BurnCraft's untested-laser notice.
+name: Hardware test report
+description: You tried BurnCraft on a real laser. Tell us how it went, good or bad
+title: "Hardware test: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you! Ruida, Marlin, Snapmaker 2.0 and Bambu Lab R1 support was written without the machines, so reports from real ones are what makes it trustworthy. "It just worked" is useful too.
+        **Test safely:** frame first where you can, start at low power on scrap, and stay next to the laser's own emergency stop. If it did something unexpected, please stop using BurnCraft with it until the problem is understood.
+  - type: dropdown
+    id: laser
+    attributes:
+      label: Laser type
+      options:
+        - Bambu Lab R1
+        - Ruida
+        - Marlin
+        - Snapmaker 2.0
+        - K40 (M2 Nano)
+        - Galvo (EZCad2 / JCZ)
+        - GRBL or another G-code laser
+    validations:
+      required: true
+  - type: input
+    id: machine
+    attributes:
+      label: Machine, controller and firmware version
+      placeholder: "OMTech 60W, Ruida RDC6445G / Snapmaker A350, 1600 mW / R1 with Bambu Suite 1.6"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: BurnCraft version and operating system
+      placeholder: "0.1.9, Windows 11"
+    validations:
+      required: true
+  - type: checkboxes
+    id: worked
+    attributes:
+      label: What worked?
+      options:
+        - label: Connecting, or loading the saved file
+        - label: Frame (with the laser off)
+        - label: The job was in the right place, the right size and not mirrored
+        - label: Power and speed matched the layer settings
+        - label: Focus height was right
+        - label: Air assist
+        - label: Pause and Resume
+        - label: Stop
+  - type: textarea
+    id: notes
+    attributes:
+      label: What happened?
+      description: What you ran, and anything that differed from what you expected. Photos help.
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: Files
+      description: The project (.burn) and the saved job file, zipped. For the R1, a G-code file exported by LightBurn with Bambu's profile is especially useful to compare with.

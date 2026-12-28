@@ -43,6 +43,7 @@ mod pdf;
 mod platform;
 mod raster;
 mod relations;
+mod r1;
 mod ruida;
 mod ribbon;
 mod rotary;
@@ -243,6 +244,15 @@ impl Root {
                         let r = crate::nest::run(&job, &std::sync::atomic::AtomicBool::new(false), &|_| {});
                         app.nest_result = Some((r, app.rev));
                     }
+                }
+                "r1" => {
+                    // the laser panel as it looks before Bambu's profile is imported
+                    app.settings.device.controller = gcode::Controller::BambuR1;
+                    app.side_tab = app::SideTab::Laser;
+                }
+                "untested" => {
+                    app.settings.device.controller = gcode::Controller::BambuR1;
+                    app.confirm_untested = Some(actions::Action::ExportGcode);
                 }
                 "galvo" => {
                     app.settings.device.controller = gcode::Controller::EzCad2;

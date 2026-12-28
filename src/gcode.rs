@@ -20,6 +20,8 @@ pub enum Controller {
     RepRap,
     LinuxCnc,
     Custom,
+    /// Bambu Lab R1: job files for Bambu Suite (r1.rs). Experimental.
+    BambuR1,
     /// DSP controllers (LightBurn's "dsp controller type").
     Ruida,
     Trocen,
@@ -47,6 +49,8 @@ pub enum Family {
 pub enum Support {
     /// Serial/USB streaming and saved G-code files.
     Full,
+    /// Saved job files only (Bambu Lab R1).
+    File,
     /// Saved job files and sending over the network (Ruida).
     FileAndNetwork,
     /// Its own USB protocol and saved .egv files (K40 M2 Nano).
@@ -56,7 +60,7 @@ pub enum Support {
 }
 
 impl Controller {
-    pub const ALL: [Controller; 17] = [
+    pub const ALL: [Controller; 18] = [
         Controller::Grbl,
         Controller::GrblM3,
         Controller::GrblLpc,
@@ -67,6 +71,7 @@ impl Controller {
         Controller::RepRap,
         Controller::LinuxCnc,
         Controller::Custom,
+        Controller::BambuR1,
         Controller::Ruida,
         Controller::Trocen,
         Controller::TopWisdom,
@@ -92,8 +97,13 @@ impl Controller {
     pub fn is_marlin(self) -> bool {
         matches!(self, Controller::Marlin | Controller::Snapmaker2)
     }
+    /// New in this version and never run on a real machine by us: BurnCraft asks once before the first job.
+    pub fn untested(self) -> bool {
+        matches!(self, Controller::Ruida | Controller::Marlin | Controller::Snapmaker2 | Controller::BambuR1)
+    }
     pub fn support(self) -> Support {
         match self {
+            Controller::BambuR1 => Support::File,
             Controller::Ruida => Support::FileAndNetwork,
             Controller::K40Nano | Controller::EzCad2 => Support::Usb,
             Controller::Trocen | Controller::TopWisdom | Controller::EzCad3 | Controller::Bsl => Support::NotYet,
@@ -112,6 +122,7 @@ impl Controller {
             Controller::RepRap => "RepRapFirmware (Duet)",
             Controller::LinuxCnc => "LinuxCNC",
             Controller::Custom => "Custom G-code",
+            Controller::BambuR1 => "Bambu Lab R1 (experimental)",
             Controller::Ruida => "Ruida (RDC644x, 6445...)",
             Controller::Trocen => "Trocen (AWC)",
             Controller::TopWisdom => "TopWisdom",
@@ -133,6 +144,7 @@ impl Controller {
             Controller::RepRap => "reprap",
             Controller::LinuxCnc => "linuxcnc",
             Controller::Custom => "custom",
+            Controller::BambuR1 => "bambu-r1",
             Controller::Ruida => "ruida",
             Controller::Trocen => "trocen",
             Controller::TopWisdom => "topwisdom",
@@ -290,13 +302,15 @@ pub struct Device {
     pub board: String,
     /// Galvo (JCZ / LMC) machine settings.
     pub galvo: crate::galvo::GalvoSettings,
+    /// Bambu Lab R1: its imported profile and the focus height.
+    pub r1: crate::r1::R1,
     /// Rotary attachment (roller or chuck), when one is fitted.
     pub rotary: crate::rotary::RotarySettings,
 }
 
 impl Default for Device {
     fn default() -> Self {
-        Device { has_z: false, macros: Vec::new(), controller: Controller::Grbl, ip: String::new(), opt: CutOptimize::default(), name: "GRBL laser".into(), width: LBDEV_DEFAULT_WIDTH, height: LBDEV_DEFAULT_HEIGHT, origin: [0, 0], s_max: 1000.0, rapid_speed: 100.0, baud: 115200, port: String::new(), dynamic_power: true, board: "M2".into(), galvo: Default::default(), rotary: Default::default() }
+        Device { has_z: false, macros: Vec::new(), controller: Controller::Grbl, ip: String::new(), opt: CutOptimize::default(), name: "GRBL laser".into(), width: LBDEV_DEFAULT_WIDTH, height: LBDEV_DEFAULT_HEIGHT, origin: [0, 0], s_max: 1000.0, rapid_speed: 100.0, baud: 115200, port: String::new(), dynamic_power: true, board: "M2".into(), galvo: Default::default(), r1: Default::default(), rotary: Default::default() }
     }
 }
 
@@ -311,6 +325,12 @@ pub fn devices_from_lbdev(text: &str) -> Result<(Vec<Device>, Vec<String>), Stri
     let list = v.get("DeviceList").and_then(|l| l.as_array()).ok_or("no \"DeviceList\" in this file")?;
     let (mut out, mut notes) = (Vec::new(), Vec::new());
     for d in list {
+        if crate::r1::is_r1(d) {
+            let p = crate::r1::read_profile(d)?;
+            let r1 = crate::r1::R1 { profile: Some(p.clone()), ..Default::default() };
+            out.push(Device { name: "Bambu Lab R1".into(), width: p.width, height: p.height, controller: Controller::BambuR1, s_max: p.s_max, rapid_speed: crate::r1::TRAVEL, dynamic_power: false, r1, ..Device::default() });
+            continue;
+        }
         let name = d.get("Name").and_then(|x| x.as_str()).unwrap_or("Laser").to_string();
         let kind = d.get("Type").and_then(|x| x.as_str()).unwrap_or("").to_string();
         let num = |k: &str, def: f64| d.get(k).and_then(|x| x.as_f64()).filter(|x| *x > 0.0).unwrap_or(def);

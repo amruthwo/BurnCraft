@@ -29,9 +29,49 @@ pub fn all(ctx: &Context, app: &mut App, run: &mut Vec<Action>) {
     recover(ctx, app);
     export(ctx, app);
     pdf_page(ctx, app);
+    untested(ctx, app, run);
     crate::matwin::all(ctx, app);
     toasts(ctx, app);
 }
+
+/// Before the first job on a laser type nobody has tried yet: say so, once per type.
+fn untested(ctx: &Context, app: &mut App, run: &mut Vec<Action>) {
+    let Some(a) = app.confirm_untested else { return };
+    let c = app.settings.device.controller;
+    let (mut open, mut go, mut cancel) = (true, false, false);
+    egui::Window::new("Not yet tested on a real laser").open(&mut open).collapsible(false).resizable(false).max_width(fit_w(ctx)).default_width(430.0).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
+        ui.label(format!("BurnCraft's support for {} hasn't been tried on a real machine yet. It may burn in the wrong place, at the wrong power, or not stop when asked.", c.label().replace(" (experimental)", "")));
+        ui.add_space(6.0);
+        if c == crate::gcode::Controller::BambuR1 {
+            ui.label("• Check the job in Bambu Suite before you send it.");
+        } else {
+            ui.label("• Frame first, with the laser off.");
+        }
+        ui.label("• Start at low power on scrap.");
+        ui.label("• Stay with the laser, next to its own emergency stop or power switch.");
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Did it work, or not? Both help:");
+            ui.hyperlink_to("tell us on GitHub", TEST_REPORT_URL);
+        });
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            cancel = ui.button("Cancel").clicked();
+            go = ui.button("I understand, continue").clicked();
+        });
+    });
+    if go {
+        app.settings.untested_ok.push(c.id().into());
+        app.save_settings(ctx.input(|i| i.time));
+        run.push(a);
+    }
+    if go || cancel || !open {
+        app.confirm_untested = None;
+    }
+}
+
+/// The "I tried it on a real laser" form.
+pub const TEST_REPORT_URL: &str = "https://github.com/amruthwo/BurnCraft/issues/new?template=hardware_test.yml";
 
 /// Export: the format, what to include, and the page or resolution.
 fn export(ctx: &Context, app: &mut App) {
@@ -373,9 +413,9 @@ fn settings(ctx: &Context, app: &mut App) {
         ui.separator();
         ui.horizontal(|ui| {
             ui.label(RichText::new("Laser").strong());
-            if ui.button("Import LightBurn device (.lbdev)…").on_hover_text("Read the laser's name and work area from a LightBurn device profile").clicked() {
+            if ui.button("Import LightBurn device (.lbdev)…").on_hover_text("Read the laser's name and work area from a LightBurn device profile (or Bambu's R1 profile, .lbvendor)").clicked() {
                 let now = ui.input(|i| i.time);
-                app.pick_file(crate::app::Pick::Lbdev, "LightBurn device", &["lbdev"], now);
+                app.pick_file(crate::app::Pick::Lbdev, "LightBurn device", &["lbdev", "lbvendor", "lbzip"], now);
             }
         });
         let d = &mut app.settings.device;
@@ -392,6 +432,7 @@ fn settings(ctx: &Context, app: &mut App) {
                     for c in crate::gcode::Controller::ALL.into_iter().filter(|c| c.family() == fam) {
                         let note = match c.support() {
                             Support::Full => "",
+                            Support::File => "  · files for Bambu Suite",
                             Support::FileAndNetwork => "  · .rd files + network",
                             Support::Usb if c == crate::gcode::Controller::K40Nano => "  · USB + .egv files",
                             Support::Usb => "  · USB (untested)",
@@ -414,6 +455,9 @@ fn settings(ctx: &Context, app: &mut App) {
                     d.width = crate::k40::DEFAULT_WIDTH;
                     d.height = crate::k40::DEFAULT_HEIGHT;
                 }
+                if d.controller == crate::gcode::Controller::BambuR1 {
+                    (d.width, d.height, d.origin, d.rapid_speed) = (crate::r1::WIDTH, crate::r1::HEIGHT, [0, 0], crate::r1::TRAVEL);
+                }
                 // a galvo's work area is its lens field
                 if d.controller == crate::gcode::Controller::EzCad2 {
                     d.width = d.galvo.lens;
@@ -424,6 +468,7 @@ fn settings(ctx: &Context, app: &mut App) {
             ui.end_row();
             ui.label("");
             let note = match d.controller.family() {
+                _ if d.controller == crate::gcode::Controller::BambuR1 => "Save G-code, then send it with Bambu Suite. Experimental: not yet tested on a real machine.",
                 crate::gcode::Family::GCode => "Send over USB/serial, or save G-code.",
                 crate::gcode::Family::Lihuiyu => "Send over USB, or save .egv files.",
                 crate::gcode::Family::Dsp => "Ruida: save .rd files or send over the network.",
@@ -431,6 +476,10 @@ fn settings(ctx: &Context, app: &mut App) {
             };
             ui.label(RichText::new(note).size(11.0).weak());
             ui.end_row();
+            if d.controller == crate::gcode::Controller::BambuR1 {
+                // its size, power range, origin and height come from Bambu's profile and the Laser panel
+                return;
+            }
             ui.label("Origin").on_hover_text("Where the laser's (0, 0) is");
             ui.vertical(|ui| {
                 ui.set_max_width(300.0);

@@ -966,6 +966,43 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
         ui.label(RichText::new("Start sends the job over the network (UDP 50200). Save G-code makes an .rd file for a USB stick.").size(11.0).color(col.weak));
         return;
     }
+    if dev.controller == crate::gcode::Controller::BambuR1 {
+        let r = &mut dev.r1;
+        let warn = Color32::from_rgb(230, 150, 60);
+        ui.colored_label(warn, "Experimental: not yet tested on a real R1. Check the job in Bambu Suite, start at low power on scrap, and stay with the laser.");
+        ui.add_space(4.0);
+        let import = ui.button(if r.profile.is_some() { "Update Bambu's profile…" } else { "Import Bambu's profile…" }).on_hover_text("The R1 profile for LightBurn (.lbvendor) from Bambu's wiki, \"Starting an R1 Job via LightBurn Slicing\". It holds the machine's own start and end commands.").clicked();
+        ui.hyperlink_to("Get it from Bambu's wiki", crate::r1::WIKI_URL);
+        if r.profile.is_some() {
+            ui.add_space(4.0);
+            ui.label(RichText::new("Focus height").strong());
+            ui.radio_value(&mut r.focus.measured, false, "From the material, lying on the slats");
+            ui.radio_value(&mut r.focus.measured, true, "Measured in Bambu Suite (more exact)");
+            ui.horizontal(|ui| {
+                if r.focus.measured {
+                    ui.label("Measured distance");
+                    ui.add(crate::settings::num(&mut r.focus.distance).range(0.0..=80.0).speed(0.05).suffix(" mm"));
+                } else {
+                    ui.label("Thickness");
+                    ui.add(crate::settings::num(&mut r.focus.thickness).range(0.0..=80.0).speed(0.05).suffix(" mm"));
+                }
+            });
+            match r.z() {
+                Ok(z) => ui.label(RichText::new(format!("Burns at Z {z:.2}")).color(col.weak)),
+                Err(e) => ui.colored_label(warn, e),
+            };
+            if ui.add_enabled(app.enabled(Action::ExportGcode), egui::Button::new("Save G-code…")).clicked() {
+                run.push(Action::ExportGcode);
+            }
+        }
+        ui.label(RichText::new("In Bambu Suite: File → Import → Send Print File, then press the button on the R1. Flat jobs only: use Bambu Suite for rotary, camera and conveyor jobs.").size(11.0).color(col.weak));
+        ui.hyperlink_to("Tried it? Tell us how it went", crate::dialogs::TEST_REPORT_URL);
+        if import {
+            let now = ui.input(|i| i.time);
+            app.pick_file(crate::app::Pick::Lbdev, "Bambu's R1 profile", &["lbvendor", "lbzip", "lbdev"], now);
+        }
+        return;
+    }
     if dev.controller == crate::gcode::Controller::EzCad2 {
         ui.label(format!("{} galvo, {} {} lens, over USB", dev.galvo.source.label(), crate::geom::fmt_num(app.settings.units.round(dev.galvo.lens)), app.settings.units.suffix()));
         #[cfg(not(usb_lasers))]
