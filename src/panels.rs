@@ -1064,7 +1064,7 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
             if app.laser.connected {
                 app.laser.send(Cmd::Disconnect);
             } else {
-                app.laser.send(Cmd::Connect { port: dev.port.clone(), baud: dev.baud });
+                app.laser.send(Cmd::Connect { port: dev.port.clone(), baud: dev.baud, marlin: dev.controller.is_marlin() });
             }
         }
     });
@@ -1072,7 +1072,7 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
         ui.painter().circle_filled(r.center(), 5.0, state_color);
-        ui.label(RichText::new(format!("{}   X {:.2}  Y {:.2}", app.laser.state, app.laser.reported.0, app.laser.reported.1)).color(state_color));
+        ui.label(RichText::new(format!("{}   X {:.2}  Y {:.2}{}", app.laser.state, app.laser.reported.0, app.laser.reported.1, if app.settings.device.has_z { format!("  Z {:.2}", app.laser.z) } else { String::new() })).color(state_color));
     });
     let (sent, total) = app.laser.progress;
     let now = ui.input(|i| i.time);
@@ -1115,7 +1115,7 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
         if jog_button(ui, Icon::ArrowLeft).clicked() {
             jog = Some((-step, 0.0));
         }
-        if jog_button(ui, Icon::Home).on_hover_text("Home ($H)").clicked() {
+        if jog_button(ui, Icon::Home).on_hover_text(if app.settings.device.controller.is_marlin() { "Home (G28)" } else { "Home ($H)" }).clicked() {
             run.push(Action::LaserHome);
         }
         if jog_button(ui, Icon::ArrowRight).clicked() {
@@ -1138,7 +1138,10 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
     });
     if let Some((dx, dy)) = jog {
         let now = ui.input(|i| i.time);
-        app.send_gcode(vec![format!("$J=G91 G21 X{dx:.3} Y{dy:.3} F3000")], now);
+        app.jog(dx, dy, now);
+    }
+    if app.settings.device.has_z {
+        z_buttons(ui, app);
     }
     job_start(ui, app);
     // Frame (nothing burns) kept apart from the controls that fire the laser
@@ -1165,12 +1168,10 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
         if ui.button("Set origin here").on_hover_text("G92 X0 Y0: jobs start from where the head is now. BurnCraft still keeps them on the bed if the laser was homed first.").clicked() {
             app.set_origin_here(ui.input(|i| i.time));
         }
-        if app.laser.g92 && ui.button("Clear origin").on_hover_text("G92.1: back to the laser's own zero (Settings → Laser → Origin)").clicked() {
-            app.laser.send(Cmd::Send(vec!["G92.1".into()]));
-            app.laser.origin = Some((0.0, 0.0));
-            app.laser.g92 = false;
+        if app.laser.g92 && ui.button("Clear origin").on_hover_text("Back to the laser's own zero (Settings → Laser → Origin)").clicked() {
+            app.clear_origin(ui.input(|i| i.time));
         }
-        if ui.button("Unlock").on_hover_text("$X — clear an alarm").clicked() {
+        if !app.settings.device.controller.is_marlin() && ui.button("Unlock").on_hover_text("$X — clear an alarm").clicked() {
             app.laser.send(Cmd::Send(vec!["$X".into()]));
         }
     });
@@ -1194,6 +1195,27 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
     macro_buttons(ui, app);
 }
 
+/// Up and down, for lasers whose controller moves the head's height (to set the focus).
+fn z_buttons(ui: &mut Ui, app: &mut App) {
+    let job_running = app.laser.progress.1 > 0 && app.laser.progress.0 < app.laser.progress.1;
+    let on = app.laser.connected && !job_running;
+    let step = app.z_step;
+    ui.horizontal(|ui| {
+        ui.label("Z");
+        for (label, dz, tip) in [("Up", step, "Raise the head (Z+)"), ("Down", -step, "Lower the head (Z−). BurnCraft doesn't know how much room there is: use small steps near the work.")] {
+            let why = if job_running { "Not during a job" } else { "Connect the laser first" };
+            if ui.add_enabled(on, egui::Button::new(label)).on_hover_text(tip).on_disabled_hover_text(why).clicked() {
+                app.jog_z(dz);
+            }
+        }
+        ui.add_space(6.0);
+        for s in [0.1, 0.5, 1.0, 5.0] {
+            ui.selectable_value(&mut app.z_step, s, fmt_num(s));
+        }
+        ui.label("mm");
+    });
+}
+
 /// The machine's own G-code buttons under the console, and a small editor for them.
 fn macro_buttons(ui: &mut Ui, app: &mut App) {
     let job_running = app.laser.progress.1 > 0 && app.laser.progress.0 < app.laser.progress.1;
@@ -1204,18 +1226,22 @@ fn macro_buttons(ui: &mut Ui, app: &mut App) {
         let mut to_send: Option<(String, Vec<String>)> = None;
         for m in &app.settings.device.macros {
             let lines = m.lines();
-            let allowed = connected && !lines.is_empty() && (!job_running || m.during_job);
+            let not_now = m.not_during_job();
+            let allowed = connected && !lines.is_empty() && (!job_running || (m.during_job && not_now.is_none()));
             let name = if m.name.trim().is_empty() { "(unnamed)" } else { m.name.trim() };
             let tip = if lines.is_empty() { "Empty: add G-code in Edit macros".to_string() } else { lines.join("\n") };
             let r = ui
                 .add_enabled(allowed, egui::Button::new(name))
                 .on_hover_text(tip)
                 .on_disabled_hover_text(if !connected {
-                    "Connect the laser first"
+                    "Connect the laser first".to_string()
                 } else if job_running && !m.during_job {
-                    "Blocked while a job is running (tick \"Allow during a job\" in Edit macros to change that)"
+                    "Blocked while a job is running (tick \"Allow during a job\" in Edit macros to change that)".into()
                 } else {
-                    "Nothing to send: add G-code in Edit macros"
+                    match &not_now {
+                        Some(l) if job_running => format!("Can't run during a job: \"{l}\" could spoil the burn. Only M commands such as M8 and M9 can."),
+                        _ => "Nothing to send: add G-code in Edit macros".into(),
+                    }
                 });
             if r.clicked() {
                 to_send = Some((name.to_string(), lines));
@@ -1226,7 +1252,8 @@ fn macro_buttons(ui: &mut Ui, app: &mut App) {
             for l in &lines {
                 app.laser.log(format!("> {l}"));
             }
-            app.laser.send(Cmd::Send(lines));
+            // during a job it goes ahead of the rest of the job, not after it
+            app.laser.send(if job_running { Cmd::SendNow(lines) } else { Cmd::Send(lines) });
         }
     });
     let before = app.settings.device.macros.clone();
@@ -1249,7 +1276,7 @@ fn macro_buttons(ui: &mut Ui, app: &mut App) {
                     }
                 });
                 ui.add(egui::TextEdit::multiline(&mut m.gcode).hint_text("G-code, one command per line, e.g. M8").code_editor().desired_rows(2).desired_width(f32::INFINITY));
-                ui.checkbox(&mut m.during_job, "Allow during a job").on_hover_text("Off by default: a stray move in the middle of a burn ruins the work. Turn on for harmless ones such as air assist.");
+                ui.checkbox(&mut m.during_job, "Allow during a job").on_hover_text("Off by default: a stray move in the middle of a burn ruins the work. Turn on for harmless ones such as air assist. Only M commands that leave the head and the beam alone can run then.");
             });
             ui.add_space(4.0);
         }

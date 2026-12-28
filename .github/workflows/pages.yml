@@ -4,7 +4,8 @@ name: Web (GitHub Pages)
 
 on:
   push:
-    tags: ["v*"]
+    # not for test releases like v0.1.9-beta
+    tags: ["v*", "!v*-*"]
   workflow_dispatch:
 
 permissions:

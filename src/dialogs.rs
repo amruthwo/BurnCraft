@@ -559,10 +559,13 @@ fn settings(ctx: &Context, app: &mut App) {
                 return;
             }
             ui.label("Max S value");
-            save |= ui.add(crate::settings::num(&mut d.s_max).range(1.0..=100000.0)).on_hover_text("GRBL $30 — usually 1000").changed();
+            save |= ui.add(crate::settings::num(&mut d.s_max).range(1.0..=100000.0)).on_hover_text("GRBL $30 — usually 1000; Marlin 255").changed();
             ui.end_row();
             ui.label("Travel speed");
             save |= ui.add(u.speed(&mut d.rapid_speed, 1.0, 2000.0, 1.0)).changed();
+            ui.end_row();
+            ui.label("Z axis");
+            save |= ui.checkbox(&mut d.has_z, "The controller moves the head up and down").on_hover_text("Shows Z buttons in the Laser panel, to set the focus").changed();
             ui.end_row();
             ui.label("Power mode");
             save |= ui.add_enabled(d.controller.has_dynamic(), egui::Checkbox::new(&mut d.dynamic_power, "Dynamic (M4) — lower power in corners")).changed();

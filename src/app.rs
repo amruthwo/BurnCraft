@@ -315,6 +315,7 @@ pub struct App {
     pub canvas: crate::canvas::CanvasState,
     pub lock_aspect: bool,
     pub jog_step: f64,
+    pub z_step: f64,
     pub console_input: String,
     pub pending_quit: bool,
     pub ports: Vec<String>,
@@ -519,6 +520,7 @@ impl App {
             canvas: Default::default(),
             lock_aspect: true,
             jog_step: 10.0,
+            z_step: 1.0,
             console_input: String::new(),
             pending_quit: false,
             ports: Vec::new(),
@@ -1053,7 +1055,7 @@ impl App {
                 let d = devs[0].clone();
                 let keep_port = std::mem::take(&mut self.settings.device.port);
                 let keep_macros = std::mem::take(&mut self.settings.device.macros);
-                self.settings.device = crate::gcode::Device { port: keep_port, macros: keep_macros, origin: self.settings.device.origin, ..d };
+                self.settings.device = crate::gcode::Device { port: keep_port, macros: keep_macros, has_z: self.settings.device.has_z, origin: self.settings.device.origin, ..d };
                 self.save_settings(now);
                 self.touch();
                 let more = if devs.len() > 1 { format!(" ({} more in the file)", devs.len() - 1) } else { String::new() };
@@ -1463,6 +1465,39 @@ impl App {
             self.laser.origin = None;
             self.error("Origin set, but the laser hasn't been homed, so BurnCraft can't tell where this is on the bed and can't fully check that jobs stay on it. Home first if your laser has home switches.", now);
         }
+    }
+
+    /// Back to counting from the laser's own zero.
+    pub fn clear_origin(&mut self, now: f64) {
+        if self.settings.device.controller.is_marlin() {
+            // Marlin has no G92.1 as a rule: tell it where the head really is instead
+            let Some(o) = self.laser.origin.filter(|_| self.laser.homed) else {
+                self.error("BurnCraft doesn't know where the head is on the bed. Press Home: that clears the origin too.", now);
+                return;
+            };
+            let bed = if self.laser.machine_pos { self.laser.pos } else { (self.laser.pos.0 + o.0, self.laser.pos.1 + o.1) };
+            let p = self.gcode_axes().to_laser(p2(bed.0, bed.1));
+            self.laser.send(Cmd::Send(vec![format!("G92 X{:.3} Y{:.3}", p.x, p.y)]));
+        } else {
+            self.laser.send(Cmd::Send(vec!["G92.1".into()]));
+        }
+        self.laser.origin = Some((0.0, 0.0));
+        self.laser.g92 = false;
+    }
+
+    /// Move the head by a distance, in bed directions, if it stays on the bed.
+    pub fn jog(&mut self, dx: f64, dy: f64, now: f64) {
+        let lines = if self.settings.device.controller.is_marlin() {
+            vec!["G21".into(), "G91".into(), format!("G0 X{dx:.3} Y{dy:.3} F3000"), "G90".into()]
+        } else {
+            vec![format!("$J=G91 G21 X{dx:.3} Y{dy:.3} F3000")]
+        };
+        self.send_gcode(lines, now);
+    }
+
+    /// Raise (+) or lower (-) the head. BurnCraft doesn't know how far it may go.
+    pub fn jog_z(&mut self, dz: f64) {
+        self.laser.send(Cmd::Send(z_lines(dz, self.settings.device.controller.is_marlin())));
     }
 
     /// Before Frame or Start: if the laser hasn't been homed since connecting, positions may be wrong. Once
@@ -2072,13 +2107,23 @@ impl App {
                     self.ports = Laser::ports();
                     self.toast("Choose the laser's port in the Laser panel, then press Connect.", now);
                 } else {
-                    self.laser.send(Cmd::Connect { port: self.settings.device.port.clone(), baud: self.settings.device.baud });
+                    self.laser.send(Cmd::Connect { port: self.settings.device.port.clone(), baud: self.settings.device.baud, marlin: self.settings.device.controller.is_marlin() });
                 }
             }
             Action::LaserStart | Action::LaserFrame | Action::LaserHome | Action::LaserPause | Action::LaserStop if self.settings.device.controller == gcode::Controller::Ruida => self.ruida_action(a, now),
             // (K40 and galvo lasers have their own Home and Frame further down)
             Action::LaserHome if !self.settings.device.controller.is_usb_laser() => {
-                self.laser.send(Cmd::Send(vec!["$H".into()]));
+                let d = &self.settings.device;
+                if d.controller.is_marlin() {
+                    // without a motorized Z there's nothing to home it against
+                    let home = if d.has_z || d.controller == gcode::Controller::Snapmaker2 { "G28" } else { "G28 X Y" };
+                    self.laser.send(Cmd::Send(vec![home.into()]));
+                    // homing also ends "Set origin here"
+                    self.laser.g92 = false;
+                    self.laser.origin = Some((0.0, 0.0));
+                } else {
+                    self.laser.send(Cmd::Send(vec!["$H".into()]));
+                }
                 self.laser.homed = true;
             }
             Action::LaserFrame if !self.settings.device.controller.is_usb_laser() => {
@@ -2265,6 +2310,13 @@ impl App {
             Action::LaserStop => {
                 self.job_started = None;
                 self.laser.progress = (0, 0);
+                if self.settings.device.controller.is_marlin() {
+                    self.laser.send(Cmd::Realtime(0x18));
+                    // stopping short can lose steps
+                    self.laser.homed = false;
+                    self.laser.home_warned = false;
+                    return;
+                }
                 self.laser.send(Cmd::Realtime(b'!'));
                 self.laser.send(Cmd::Realtime(0x18));
                 self.laser.send(Cmd::ClearQueue);
@@ -2906,6 +2958,15 @@ pub fn demo_document(dev: &gcode::Device) -> Document {
 }
 
 /// Timing of the job that is burning: (estimated total, elapsed, remaining, fraction done).
+/// G-code for a Z jog. Slow: there may be little room under the head.
+fn z_lines(dz: f64, marlin: bool) -> Vec<String> {
+    if marlin {
+        vec!["G21".into(), "G91".into(), format!("G0 Z{dz:.3} F300"), "G90".into()]
+    } else {
+        vec![format!("$J=G91 G21 Z{dz:.3} F300")]
+    }
+}
+
 pub fn job_timing(app: &App, now: f64) -> Option<(f64, f64, f64, f64)> {
     let start = app.job_started?;
     let (sent, total) = app.laser.progress;
@@ -2961,7 +3022,7 @@ mod origin_tests {
             app.laser.homed = true;
             // the head reports where it is in the laser's own numbers: 250, 100 on the bed
             let reported = app.laser.axes.to_laser(crate::geom::p2(250.0, 100.0));
-            app.laser.apply(crate::laser::Event::Status { state: "Idle".into(), x: reported.x, y: reported.y, machine: true });
+            app.laser.apply(crate::laser::Event::Status { state: "Idle".into(), x: reported.x, y: reported.y, z: 0.0, machine: true });
             assert_eq!(app.laser.pos, (250.0, 100.0), "{origin:?}");
             assert!(!app.send_gcode(vec!["$J=G91 G21 X100.000 Y0.000 F3000".into()], 0.0), "{origin:?}: 350 is off a 300 mm bed");
             assert!(app.send_gcode(vec!["$J=G91 G21 X-100.000 Y0.000 F3000".into()], 0.0), "{origin:?}");
@@ -3033,5 +3094,40 @@ mod ruida_tests {
             nowhere.run(a, &ctx);
             assert!(nowhere.net_job.is_none() && nowhere.job.is_some());
         }
+    }
+}
+
+#[cfg(test)]
+mod marlin_app_tests {
+    #[test]
+    fn a_marlin_jog_is_checked_and_turned_like_any_other() {
+        use crate::gcode::{check_moves_from, to_laser_lines, Axes, Controller, Device};
+        let l: Vec<String> = ["G21", "G91", "G0 X10.000 Y0.000 F3000", "G90"].map(String::from).to_vec();
+        assert!(check_moves_from(&l, 300.0, 200.0, true, Some((285.0, 10.0)), (0.0, 0.0)).is_ok());
+        assert!(check_moves_from(&l, 300.0, 200.0, true, Some((295.0, 10.0)), (0.0, 0.0)).is_err());
+        let d = Device { controller: Controller::Marlin, width: 300.0, height: 200.0, origin: [2, 2], ..Device::default() };
+        assert_eq!(to_laser_lines(&l, &Axes::of(&d, false))[2], "G0 X-10 Y0 F3000");
+        assert_eq!(super::z_lines(-0.1, false), ["$J=G91 G21 Z-0.100 F300"]);
+        assert_eq!(to_laser_lines(&super::z_lines(-0.1, false), &Axes::of(&d, false)), ["$J=G91 G21 Z-0.100 F300"]);
+        assert_eq!(super::z_lines(1.0, true), ["G21", "G91", "G0 Z1.000 F300", "G90"]);
+    }
+
+    #[test]
+    fn clearing_the_origin_on_marlin_restores_the_position() {
+        use crate::laser::Event;
+        let mut s = crate::settings::Settings::default();
+        s.device.controller = crate::gcode::Controller::Marlin;
+        let mut app = super::App::new(s);
+        app.laser.homed = true;
+        app.laser.apply(Event::Status { state: "Idle".into(), x: 40.0, y: 30.0, z: 0.0, machine: false });
+        app.set_origin_here(0.0);
+        assert_eq!(app.laser.origin, Some((40.0, 30.0)));
+        app.clear_origin(0.0);
+        assert!(!app.laser.g92 && app.laser.origin == Some((0.0, 0.0)));
+        // unknown position: it stays as it is, and says so
+        app.laser.homed = false;
+        app.set_origin_here(0.0);
+        app.clear_origin(0.0);
+        assert!(app.laser.g92);
     }
 }

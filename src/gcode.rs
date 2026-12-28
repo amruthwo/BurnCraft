@@ -15,6 +15,8 @@ pub enum Controller {
     FluidNc,
     Smoothie,
     Marlin,
+    /// Snapmaker 2.0: Marlin with its own laser commands.
+    Snapmaker2,
     RepRap,
     LinuxCnc,
     Custom,
@@ -54,13 +56,14 @@ pub enum Support {
 }
 
 impl Controller {
-    pub const ALL: [Controller; 16] = [
+    pub const ALL: [Controller; 17] = [
         Controller::Grbl,
         Controller::GrblM3,
         Controller::GrblLpc,
         Controller::FluidNc,
         Controller::Smoothie,
         Controller::Marlin,
+        Controller::Snapmaker2,
         Controller::RepRap,
         Controller::LinuxCnc,
         Controller::Custom,
@@ -84,6 +87,11 @@ impl Controller {
     pub fn is_usb_laser(self) -> bool {
         matches!(self, Controller::K40Nano | Controller::EzCad2)
     }
+    /// Marlin's way of talking: no `?`, `!`, `$H` or `$J`, one command per line, and laser power that a G0
+    /// sets to 0.
+    pub fn is_marlin(self) -> bool {
+        matches!(self, Controller::Marlin | Controller::Snapmaker2)
+    }
     pub fn support(self) -> Support {
         match self {
             Controller::Ruida => Support::FileAndNetwork,
@@ -100,6 +108,7 @@ impl Controller {
             Controller::FluidNc => "FluidNC / ESP32 GRBL",
             Controller::Smoothie => "Smoothieware",
             Controller::Marlin => "Marlin",
+            Controller::Snapmaker2 => "Snapmaker 2.0 (A150/A250/A350)",
             Controller::RepRap => "RepRapFirmware (Duet)",
             Controller::LinuxCnc => "LinuxCNC",
             Controller::Custom => "Custom G-code",
@@ -120,6 +129,7 @@ impl Controller {
             Controller::FluidNc => "fluidnc",
             Controller::Smoothie => "smoothie",
             Controller::Marlin => "marlin",
+            Controller::Snapmaker2 => "snapmaker2",
             Controller::RepRap => "reprap",
             Controller::LinuxCnc => "linuxcnc",
             Controller::Custom => "custom",
@@ -158,6 +168,8 @@ impl Controller {
             Controller::GrblLpc
         } else if k.contains("smoothie") {
             Controller::Smoothie
+        } else if k.contains("snapmaker") {
+            Controller::Snapmaker2
         } else if k.contains("marlin") {
             Controller::Marlin
         } else if k.contains("reprap") || k.contains("rrf") || k.contains("duet") {
@@ -173,7 +185,7 @@ impl Controller {
     /// Highest S value: GRBL family 1000 (GRBL's `$30` default); Marlin 255; Smoothieware 0–1.
     pub fn default_s_max(self) -> f64 {
         match self {
-            Controller::Marlin | Controller::RepRap => 255.0,
+            Controller::Marlin | Controller::Snapmaker2 | Controller::RepRap => 255.0,
             Controller::Smoothie => 1.0,
             _ => 1000.0,
         }
@@ -194,6 +206,8 @@ impl Controller {
         match self {
             // RepRapFirmware: laser mode
             Controller::RepRap => "M452\n",
+            // the work coordinates set on the touchscreen
+            Controller::Snapmaker2 => "G54\n",
             _ => "",
         }
     }
@@ -237,10 +251,23 @@ impl Macro {
     pub fn lines(&self) -> Vec<String> {
         self.gcode.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with(';')).map(String::from).collect()
     }
+    /// The first line that can't run in the middle of a job. Moves, speeds, coordinates and the beam belong to
+    /// the job: only M commands that leave those alone are let through (air assist, fans, outputs).
+    pub fn not_during_job(&self) -> Option<String> {
+        self.lines().into_iter().find(|l| {
+            let code = l.split(';').next().unwrap_or("").trim().to_ascii_uppercase();
+            let Some(rest) = code.strip_prefix('M') else { return true };
+            let n = rest.chars().take_while(|c| c.is_ascii_digit()).count();
+            // M0-M5 and M30 stop the program or switch the beam; a second command on the line could be anything
+            rest[..n].parse::<u32>().map_or(true, |n| n <= 5 || n == 30) || rest[n..].contains(['G', 'M'])
+        })
+    }
 }
 
 #[derive(Clone, Debug)]
 pub struct Device {
+    /// The head (or bed) moves up and down under the controller's command: show Z buttons.
+    pub has_z: bool,
     /// Laser-panel macro buttons for this machine.
     pub macros: Vec<Macro>,
     pub controller: Controller,
@@ -269,7 +296,7 @@ pub struct Device {
 
 impl Default for Device {
     fn default() -> Self {
-        Device { macros: Vec::new(), controller: Controller::Grbl, ip: String::new(), opt: CutOptimize::default(), name: "GRBL laser".into(), width: LBDEV_DEFAULT_WIDTH, height: LBDEV_DEFAULT_HEIGHT, origin: [0, 0], s_max: 1000.0, rapid_speed: 100.0, baud: 115200, port: String::new(), dynamic_power: true, board: "M2".into(), galvo: Default::default(), rotary: Default::default() }
+        Device { has_z: false, macros: Vec::new(), controller: Controller::Grbl, ip: String::new(), opt: CutOptimize::default(), name: "GRBL laser".into(), width: LBDEV_DEFAULT_WIDTH, height: LBDEV_DEFAULT_HEIGHT, origin: [0, 0], s_max: 1000.0, rapid_speed: 100.0, baud: 115200, port: String::new(), dynamic_power: true, board: "M2".into(), galvo: Default::default(), rotary: Default::default() }
     }
 }
 
@@ -493,6 +520,10 @@ impl<'a> Emitter<'a> {
             return;
         }
         self.out.push_str(&format!("G0 X{} Y{}\n", f3(to.x), f3(to.y)));
+        if self.dev.controller.is_marlin() {
+            // G0 set the power to 0: the next burn has to say its power again
+            self.last_s = -1.0;
+        }
         let d = self.pos.dist(to);
         self.travel_len += d;
         self.secs += d / self.dev.rapid_speed.max(1.0);
@@ -565,6 +596,17 @@ pub const HEADER_MODES: &str = "G00 G17 G40 ";
 pub const HEADER_WORK: &str = "G54";
 pub const ABSOLUTE: &str = "G90";
 
+/// The laser-on line for a layer. Marlin fires at its start-up power on a bare M3, with the head standing
+/// still, so it gets S0, and I (inline mode: the power of each G1 is used by that move).
+fn laser_on_line(dev: &Device, cs: &CutSetting) -> String {
+    let on = laser_on(dev, cs);
+    match dev.controller {
+        Controller::Marlin => format!("{on} I S0"),
+        Controller::Snapmaker2 => format!("{on} S0"),
+        _ => on.to_string(),
+    }
+}
+
 /// The laser-on command for a layer: "M4" (GRBL dynamic power) when the laser runs in dynamic mode and the layer
 /// doesn't force constant power, otherwise "M3" (constant power). Off is "M5". See GRBL's laser mode documentation.
 pub fn laser_on(dev: &Device, cs: &CutSetting) -> &'static str {
@@ -586,7 +628,12 @@ pub fn build_job_placed(doc: &Document, dev: &Device, only: Option<&[usize]>, pl
     em.out.push_str(&format!("; BurnCraft {} - GRBL G-code\n; Device: {} ({} x {} mm)\n", env!("CARGO_PKG_VERSION"), dev.name, dev.width, dev.height));
     // Header: "G00 G17 G40 " (rapid, XY plane, no cutter compensation) + G21 (G20 in inches) + G54,
     // then G90 for absolute coordinates
-    em.out.push_str(&format!("{HEADER_MODES}G21 {HEADER_WORK}\n{ABSOLUTE}\n"));
+    if dev.controller.is_marlin() {
+        // Marlin only runs the first command on a line
+        em.out.push_str(&format!("G21\n{ABSOLUTE}\n"));
+    } else {
+        em.out.push_str(&format!("{HEADER_MODES}G21 {HEADER_WORK}\n{ABSOLUTE}\n"));
+    }
     em.out.push_str(&format!("; Controller: {}\n", dev.controller.label()));
     em.out.push_str(dev.controller.header());
     for l in &place.before {
@@ -655,7 +702,7 @@ pub fn build_job_placed(doc: &Document, dev: &Device, only: Option<&[usize]>, pl
             continue;
         }
         em.out.push_str(&format!("; Layer {} ({}) - {}, {} mm/s, {}%\n", cs.name, layer_name(cs.index), cs.mode.label(), fmt_num(cs.speed), fmt_num(cs.max_power)));
-        em.out.push_str(laser_on(dev, cs));
+        em.out.push_str(&laser_on_line(dev, cs));
         em.out.push('\n');
         if cs.air_assist {
             em.out.push_str("M8\n");
@@ -692,7 +739,7 @@ pub fn build_job_placed(doc: &Document, dev: &Device, only: Option<&[usize]>, pl
             em.out.push_str("M9\n");
         }
     }
-    em.out.push_str(&format!("G1 S0\n{LASER_OFF}\nG0 X{} Y{}\n", f3(place.end.x), f3(place.end.y)));
+    em.out.push_str(&format!("G1 S0\n{}\nG0 X{} Y{}\n", if dev.controller == Controller::Marlin { "M5 I" } else { LASER_OFF }, f3(place.end.x), f3(place.end.y)));
     for l in &place.after {
         em.out.push_str(l);
         em.out.push('\n');
@@ -700,6 +747,10 @@ pub fn build_job_placed(doc: &Document, dev: &Device, only: Option<&[usize]>, pl
     em.out.push_str("M2\n");
     if place.relative {
         em.out = to_relative(&em.out);
+    }
+    if dev.controller.is_marlin() {
+        // Marlin has no M2; M400 answers when the last move is done
+        em.out = em.out.replace("\nM2\n", "\nM400\n");
     }
     Job { moves: em.moves, gcode: em.out, cut_length: em.cut_len, travel_length: em.travel_len, seconds: em.secs, cut_seconds: em.cut_secs, travel_seconds: em.travel_secs, skipped_outside, air: cuts.iter().filter(|c| c.air_assist).map(|c| c.index).collect(), return_to: place.return_to }
 }
@@ -1751,5 +1802,51 @@ mod laser_on_tests {
             }
             assert_eq!(build_job(&doc, &Device::default(), None).cut_length, 0.0, "{mode:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod marlin_tests {
+    use super::*;
+
+    fn two_squares(dev: &Device) -> String {
+        let mut d = Document::default();
+        for x in [50.0, 90.0] {
+            d.shapes.push(Shape::new(crate::model::ShapeKind::Rect { w: 10.0, h: 10.0, cr: 0.0 }, Xform::translate(x, 50.0), 0));
+        }
+        d.sync_cuts();
+        build_job(&d, dev, None).gcode
+    }
+
+    /// The beam never comes on by itself, and every burn after a travel move says its power.
+    #[test]
+    fn marlin_arms_at_zero_and_repeats_power_after_travel() {
+        for (c, on, dynamic) in [(Controller::Marlin, "M4 I S0", true), (Controller::Marlin, "M3 I S0", false), (Controller::Snapmaker2, "M3 S0", true)] {
+            let g = two_squares(&Device { controller: c, s_max: 255.0, dynamic_power: dynamic, ..Device::default() });
+            let lines: Vec<&str> = g.lines().map(|l| l.split(';').next().unwrap().trim()).filter(|l| !l.is_empty()).collect();
+            assert!(lines.contains(&on), "{g}");
+            assert!(lines.iter().filter(|l| l.starts_with("M3") || l.starts_with("M4 ")).all(|l| l.ends_with("S0")));
+            assert!(lines.iter().all(|l| l.matches(['G', 'M']).count() == 1), "one command per line: {g}");
+            let after_g0: Vec<_> = lines.windows(2).filter(|w| w[0].starts_with("G0 ") && w[1].starts_with("G1 ")).collect();
+            assert_eq!(after_g0.len(), 2);
+            assert!(after_g0.iter().all(|w| w[1].contains(" S")), "{g}");
+            assert_eq!(lines.last(), Some(&"M400"));
+            assert_eq!(lines.contains(&"G54"), c == Controller::Snapmaker2);
+        }
+        // GRBL's G-code is as it was
+        let g = two_squares(&Device::default());
+        assert!(g.contains("G00 G17 G40 G21 G54\nG90\n") && g.contains("\nM4\n") && g.ends_with("M2\n"));
+    }
+
+    #[test]
+    fn only_harmless_macros_run_during_a_job() {
+        let m = |g: &str| Macro { gcode: g.into(), ..Default::default() }.not_during_job();
+        for ok in ["M8", "m9 ; air off", "M106 S255", "M8\n; note\nM42 P4 S1"] {
+            assert_eq!(m(ok), None, "{ok}");
+        }
+        for bad in ["G0 X0", "G91", "M3 S10", "M5", "M0", "M30", "$H", "S500", "M8 G0 X5", "M"] {
+            assert!(m(bad).is_some(), "{bad}");
+        }
+        assert_eq!(m("M8\nG1 X5").as_deref(), Some("G1 X5"));
     }
 }
