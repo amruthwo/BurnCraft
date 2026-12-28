@@ -1,12 +1,11 @@
 //! Platform differences in one place: native file dialogs on desktop, stand-ins in the browser.
 
-#[cfg(target_arch = "wasm32")]
-use crate::lang::tr;
 #[cfg(not(target_arch = "wasm32"))]
 pub use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult};
 
 #[cfg(target_arch = "wasm32")]
 mod web {
+    use crate::lang::tr;
     use std::path::PathBuf;
 
     /// In the browser there is no blocking file dialog; uploads/downloads go through the page instead.

@@ -102,6 +102,10 @@ with **Preview** and **Frame** at low power before burning it for real.
   Discard). Your own files are only written when you save.
 * Built-in help and a replayable Welcome Tour.
 
+### Languages
+
+English, and a first draft in Dutch (Settings → Look and feel → Language). Corrections and new languages are welcome: each one is a single text file, and [lang/README.md](lang/README.md) explains how, with no programming needed.
+
 ## Download
 
 Get the latest version from [Releases](https://github.com/amruthwo/BurnCraft/releases):

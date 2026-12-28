@@ -396,7 +396,10 @@ fn settings(ctx: &Context, app: &mut App) {
             ui.end_row();
             if crate::lang::is_draft() {
                 ui.label("");
-                ui.label(RichText::new(tr("This translation hasn't been checked by a speaker yet, so safety warnings stay in English. Corrections are welcome on GitHub.")).size(11.0).weak());
+                ui.vertical(|ui| {
+                    ui.set_max_width(420.0);
+                    ui.add(egui::Label::new(RichText::new(tr("This translation hasn't been checked by a speaker yet, so safety warnings stay in English. Corrections are welcome on GitHub.")).size(11.0).weak()).wrap());
+                });
                 ui.end_row();
             }
             ui.label(tr("Size"));
