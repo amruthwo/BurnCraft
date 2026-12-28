@@ -632,13 +632,13 @@ impl eframe::App for Root {
             app.zoom_to_fit_all();
         }
         // a network send finished?
-        let done = app.net_job.as_ref().and_then(|s| s.lock().ok().and_then(|mut g| g.take()));
+        let done = app.net_job.as_ref().and_then(|s| s.result.lock().ok().and_then(|mut g| g.take()));
         if let Some(r) = done {
             app.net_job = None;
             let now = ctx.input(|i| i.time);
             match r {
                 Ok(m) => app.toast(m, now),
-                Err(e) => app.error(format!("Could not send the job: {e}"), now),
+                Err(e) => app.error(format!("Ruida: {e}"), now),
             }
         } else if app.net_job.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(200));

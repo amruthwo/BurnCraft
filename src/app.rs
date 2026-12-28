@@ -337,7 +337,7 @@ pub struct App {
     /// Grid array spacing measured center to center (else padding between edges), as in LightBurn's dialog.
     pub array_c2c: bool,
     /// A job being sent to a network laser (Ruida): its result when done.
-    pub net_job: Option<std::sync::Arc<std::sync::Mutex<Option<Result<String, String>>>>>,
+    pub net_job: Option<std::sync::Arc<crate::ruida::Running>>,
     /// The array being edited (index into doc.arrays), while its dialog is open.
     pub array_edit: Option<usize>,
     /// The welcome card was dismissed with "Start with an empty design" (until the next new project).
@@ -775,6 +775,8 @@ impl App {
             // galvo: no homing, pause or job file; Stop always reaches the board
             Action::LaserHome | Action::LaserPause | Action::ExportGcode if self.settings.device.controller == gcode::Controller::EzCad2 => false,
             Action::LaserStop if self.settings.device.controller == gcode::Controller::EzCad2 => cfg!(usb_lasers),
+            // a Ruida is reached over the network for each command, so there's nothing to connect first
+            Action::LaserHome | Action::LaserPause | Action::LaserStop if self.settings.device.controller == gcode::Controller::Ruida => !cfg!(target_arch = "wasm32") && !self.settings.device.ip.trim().is_empty(),
             Action::LaserHome | Action::LaserPause | Action::LaserStop => self.laser.connected,
             Action::LaserStart | Action::LaserFrame => !self.doc.shapes.is_empty(),
             Action::Preview | Action::ExportGcode | Action::PreviewPlay => !self.doc.shapes.is_empty(),
@@ -1332,6 +1334,73 @@ impl App {
         true
     }
 
+    /// Start, Frame, Home, Pause and Stop on a Ruida controller, over the network.
+    fn ruida_action(&mut self, a: Action, now: f64) {
+        use crate::ruida::{self, Ask};
+        let has_ip = !self.settings.device.ip.trim().is_empty();
+        match a {
+            Action::LaserStop | Action::LaserPause => {
+                if !has_ip {
+                    self.error("Enter the Ruida controller's IP address first (Laser panel).", now);
+                    return;
+                }
+                self.ruida_ask(if a == Action::LaserStop { Ask::Stop } else { Ask::Pause });
+                return;
+            }
+            _ => {}
+        }
+        if self.net_job.as_ref().is_some_and(|r| !r.over()) {
+            self.error("Still talking to the Ruida controller. Wait for it to finish, or press Stop.", now);
+            return;
+        }
+        if a == Action::LaserHome {
+            if has_ip {
+                self.net_job = Some(ruida::home(&self.settings.device));
+            } else {
+                self.error("Enter the Ruida controller's IP address first (Laser panel).", now);
+            }
+            return;
+        }
+        let job = self.machine_job();
+        if ruida::is_empty(&job) {
+            self.job = Some(job);
+            self.error("Nothing to burn: no layer with Burn switched on has shapes inside the bed.", now);
+            return;
+        }
+        if !has_ip {
+            self.job = Some(job);
+            self.preview_on = true;
+            self.error("Enter the Ruida controller's IP address in Settings → Laser, or use Save G-code to make an .rd file.", now);
+            return;
+        }
+        if job.skipped_outside > 0 {
+            self.error(format!("{} shape(s) outside the bed are left out of this job.", job.skipped_outside), now);
+        }
+        if a == Action::LaserFrame {
+            self.net_job = Some(ruida::frame(&job, &self.settings.device));
+            self.job = Some(job);
+            return;
+        }
+        self.net_job = Some(ruida::send(&job, &self.settings.device));
+        self.toast(format!("Sending the job to {} …", self.settings.device.ip), now);
+        self.job = Some(job);
+        self.advance_variable_text(now);
+    }
+
+    /// Pause, resume or stop a Ruida: through the transfer under way (it has the network port), or on its own.
+    pub fn ruida_ask(&mut self, a: crate::ruida::Ask) {
+        use crate::ruida::{self, Ask};
+        if self.net_job.as_ref().is_some_and(|r| r.ask(a)) {
+            return;
+        }
+        let d = &self.settings.device;
+        self.net_job = Some(match a {
+            Ask::Pause => ruida::pause(d),
+            Ask::Resume => ruida::resume(d),
+            Ask::Stop => ruida::stop(d),
+        });
+    }
+
     /// Send G-code lines to the connected laser, unless a move would leave the work area (then say so and
     /// send nothing). Every G-code move BurnCraft sends (Frame, Start, jog) goes through here.
     pub fn send_gcode(&mut self, lines: Vec<String>, now: f64) -> bool {
@@ -1739,6 +1808,11 @@ impl App {
                     Ok(p) => self.machine_job_at(&p),
                     Err(_) => self.machine_job(),
                 };
+                if self.settings.device.controller == gcode::Controller::Ruida && crate::ruida::is_empty(&job) {
+                    self.job = Some(job);
+                    self.error("Nothing to burn: no layer with Burn switched on has shapes inside the bed.", now);
+                    return;
+                }
                 let name = self.gcode_file_name(job.seconds);
                 let ruida = self.settings.device.controller == gcode::Controller::Ruida;
                 let k40 = self.settings.device.controller == gcode::Controller::K40Nano;
@@ -2000,6 +2074,7 @@ impl App {
                     self.laser.send(Cmd::Connect { port: self.settings.device.port.clone(), baud: self.settings.device.baud });
                 }
             }
+            Action::LaserStart | Action::LaserFrame | Action::LaserHome | Action::LaserPause | Action::LaserStop if self.settings.device.controller == gcode::Controller::Ruida => self.ruida_action(a, now),
             // (K40 and galvo lasers have their own Home and Frame further down)
             Action::LaserHome if !self.settings.device.controller.is_usb_laser() => {
                 self.laser.send(Cmd::Send(vec!["$H".into()]));
@@ -2143,19 +2218,6 @@ impl App {
             }
             // galvo Home (switched off: a galvo has nothing to home)
             Action::LaserHome | Action::LaserFrame => {}
-            Action::LaserStart if self.settings.device.controller == gcode::Controller::Ruida => {
-                let job = self.machine_job();
-                if self.settings.device.ip.trim().is_empty() {
-                    self.job = Some(job);
-                    self.preview_on = true;
-                    self.error("Enter the Ruida controller's IP address in Settings → Laser, or use Save G-code to make an .rd file.", now);
-                    return;
-                }
-                self.net_job = Some(crate::ruida::send(&job, &self.settings.device, &self.settings.device.ip));
-                self.toast(format!("Sending the job to {} …", self.settings.device.ip), now);
-                self.job = Some(job);
-                self.advance_variable_text(now);
-            }
             Action::LaserStart => {
                 let place = if self.laser.connected { self.job_placement(false) } else { Ok(gcode::Placement::absolute(&self.settings.device)) };
                 let place = match place {
@@ -2934,5 +2996,41 @@ mod color_default_tests {
         app.reset_to_color_default(4, 0.0);
         let c = app.doc.cut(4).unwrap();
         assert_eq!((c.speed, c.priority), (fresh, 7));
+    }
+}
+
+#[cfg(test)]
+mod ruida_tests {
+    use crate::actions::Action;
+    use crate::gcode::{Controller, Device};
+
+    fn app(ip: &str) -> super::App {
+        let mut s = crate::settings::Settings::default();
+        s.device = Device { controller: Controller::Ruida, ip: ip.into(), ..Device::default() };
+        super::App::new(s)
+    }
+
+    /// Stop, Pause and Home need only the controller's address, not a serial connection.
+    #[test]
+    fn a_ruida_is_controlled_by_its_address() {
+        for a in [Action::LaserStop, Action::LaserPause, Action::LaserHome] {
+            assert!(!app(" ").enabled(a));
+            assert!(app("192.0.2.1").enabled(a));
+        }
+    }
+
+    /// Nothing is sent when nothing would burn, or when there's no address to send it to.
+    #[test]
+    fn an_empty_job_or_no_address_sends_nothing() {
+        let ctx = egui::Context::default();
+        for a in [Action::LaserStart, Action::LaserFrame] {
+            let mut empty = app("192.0.2.1");
+            empty.run(a, &ctx);
+            assert!(empty.net_job.is_none());
+            let mut nowhere = app("");
+            nowhere.doc = super::demo_document(&nowhere.settings.device);
+            nowhere.run(a, &ctx);
+            assert!(nowhere.net_job.is_none() && nowhere.job.is_some());
+        }
     }
 }

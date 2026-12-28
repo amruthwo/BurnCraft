@@ -319,6 +319,8 @@ pub struct Job {
     pub travel_seconds: f64,
     /// Shapes left out because they are outside (or hang over the edge of) the work area.
     pub skipped_outside: usize,
+    /// The layers that burn with air assist.
+    pub air: Vec<usize>,
     /// Where Frame brings the head back to afterwards (the start point of a Current Position job).
     pub return_to: Option<P2>,
 }
@@ -678,7 +680,7 @@ pub fn build_job_placed(doc: &Document, dev: &Device, only: Option<&[usize]>, pl
     if place.relative {
         em.out = to_relative(&em.out);
     }
-    Job { moves: em.moves, gcode: em.out, cut_length: em.cut_len, travel_length: em.travel_len, seconds: em.secs, cut_seconds: em.cut_secs, travel_seconds: em.travel_secs, skipped_outside, return_to: place.return_to }
+    Job { moves: em.moves, gcode: em.out, cut_length: em.cut_len, travel_length: em.travel_len, seconds: em.secs, cut_seconds: em.cut_secs, travel_seconds: em.travel_secs, skipped_outside, air: cuts.iter().filter(|c| c.air_assist).map(|c| c.index).collect(), return_to: place.return_to }
 }
 
 fn vector_lines(on: &[&(Shape, Xform)]) -> Vec<Vec<P2>> {

@@ -73,8 +73,8 @@ with **Preview** and **Frame** at low power before burning it for real.
   console, estimated/elapsed/remaining time. Animated job preview with play and speed controls; G-code export.
   K40 lasers with the M2 Nano board over USB (home, frame, start, stop, `.egv` files; not yet tested on every
   board). Galvo lasers with an EZCad2 / JCZ (LMC) board over USB: fiber, UV and CO2 sources, lens correction
-  files, red-pointer framing (not yet tested on a real machine). Ruida DSP controllers: save `.rd` files or send
-  jobs over the network. Shapes outside the bed are left out.
+  files, red-pointer framing (not yet tested on a real machine). Ruida DSP controllers: save `.rd` files or send,
+  frame, pause and stop jobs over the network (not yet tested on a real machine). Shapes outside the bed are left out.
 * Test & Calibrate: power × speed grids, cut-through ladders, line interval, focus ramp, kerf and fit, picture
   modes, color on metal (MOPA) and fine detail tests, each square with its own settings; a material library to
   save the settings that worked, apply them to layers and share them as a file.

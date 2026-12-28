@@ -934,6 +934,35 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
             ui.label("Ruida IP");
             ui.add(egui::TextEdit::singleline(&mut dev.ip).hint_text("192.168.1.100").desired_width(130.0));
         });
+        if let Some(r) = &app.net_job {
+            let p = r.progress.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0;
+            ui.add(egui::ProgressBar::new(p).text(format!("Sending {:.0}%", p * 100.0)));
+        }
+        ui.horizontal(|ui| {
+            for (a, label, tip) in [
+                (Action::LaserHome, "Home", "Send the head to the laser's home corner"),
+                (Action::LaserFrame, "Frame", "Go once around the job with the laser off"),
+                (Action::LaserStart, "Start", "Send the job; the laser burns it"),
+            ] {
+                if ui.add_enabled(app.enabled(a), egui::Button::new(label)).on_hover_text(tip).clicked() {
+                    run.push(a);
+                }
+            }
+        });
+        ui.horizontal(|ui| {
+            let on = app.enabled(Action::LaserPause);
+            if ui.add_enabled(on, egui::Button::new("Pause")).clicked() {
+                run.push(Action::LaserPause);
+            }
+            // its own button: the laser can also be paused and resumed at its panel, so BurnCraft can't tell which it needs
+            if ui.add_enabled(on, egui::Button::new("Resume")).clicked() {
+                app.ruida_ask(crate::ruida::Ask::Resume);
+            }
+            if ui.add_enabled(on, egui::Button::new("Stop")).clicked() {
+                run.push(Action::LaserStop);
+            }
+        });
+        ui.colored_label(Color32::from_rgb(230, 150, 60), "Not yet tested on a real Ruida laser: Frame first, start at low power on scrap, and stay at the laser's own Stop button. Stop here goes over the network and may not get through.");
         ui.label(RichText::new("Start sends the job over the network (UDP 50200). Save G-code makes an .rd file for a USB stick.").size(11.0).color(col.weak));
         return;
     }

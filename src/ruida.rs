@@ -1,15 +1,23 @@
 //! Ruida DSP controllers (RDC644x, 6445, 6442...): build the binary job these controllers accept, save it as an
 //! .rd file (for a USB stick or RDWorks), or send it over the network.
 //!
-//! Protocol notes (Ruida's protocol is community-documented; see https://edutechwiki.unige.ch/en/Ruida):
+//! Protocol notes (Ruida's protocol is community-documented; see https://edutechwiki.unige.ch/en/Ruida). The order
+//! and content of the job set-up follow MeerK40t's Ruida driver (`meerk40t/ruida/rdjob.py`, MIT license):
 //! - numbers: long values are 5 bytes of 7 bits, most significant first; short values are 2 bytes of 7 bits;
-//! - commands: 0x88 move to (x, y), 0xA8 cut to (x, y), 0xC9 0x02 speed, 0xC6 0x01 / 0xC6 0x02 laser-1 min / max
-//!   power (power % × 163.83 → 0..16383), 0xCA 0x01 work mode / 0xCA 0x02 layer number, footer 0xE7 0x00 … 0xD7;
+//! - a job is a header (process start, bounds, a table of layers), each layer's settings and cuts, then the file
+//!   checksum (the sum of every byte before it is scrambled) and 0xD7;
 //! - scrambling ("swizzle"): each byte b → ((b & 0x7E) | b >> 7 | b << 7) ^ key, + 1, with key 0x88 by default;
 //!   a network packet starts with the 16-bit sum of its scrambled bytes;
-//! - network: the controller listens on UDP 50200 and answers on 40200.
+//! - network: the controller listens on UDP 50200 and answers on 40200. Its one-byte answers are scrambled too:
+//!   0xCC accepted (0xC6 on the wire), 0xCD and 0xCF not accepted, send again.
+//!
+//! Not yet tested on a real controller.
 
+use crate::geom::{BBox, P2};
 use crate::gcode::{Device, Job};
+use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 pub const SWIZZLE_KEY: u8 = 136; // 0x88
 pub const PORT_TO_LASER: u16 = 50200;
@@ -17,7 +25,18 @@ pub const PORT_FROM_LASER: u16 = 40200;
 /// Power % → Ruida's 14-bit power value (0..16383).
 pub const POWER_SCALE: f64 = 163.83;
 /// Largest network packet payload.
-const PACKET: usize = 1470;
+const PACKET: usize = 1000;
+
+// One-byte answers and messages, unscrambled.
+const ACK: u8 = 0xCC;
+const ERR: u8 = 0xCD;
+const ENQ: u8 = 0xCE;
+const NAK: u8 = 0xCF;
+
+const STOP: [u8; 2] = [0xD8, 0x01];
+const PAUSE: [u8; 2] = [0xD8, 0x02];
+const RESUME: [u8; 2] = [0xD8, 0x03];
+const HOME: [u8; 2] = [0xD8, 0x2A];
 
 fn long(out: &mut Vec<u8>, v: i64) {
     let v = v as u32;
@@ -42,111 +61,718 @@ pub fn swizzle(data: &[u8]) -> Vec<u8> {
     data.iter().map(|b| swizzle_byte(*b)).collect()
 }
 
+/// Ruida commands, kept apart so that a network packet never splits one.
+#[derive(Default)]
+struct Commands(Vec<Vec<u8>>);
+
+impl Commands {
+    fn raw(&mut self, b: &[u8]) {
+        self.0.push(b.to_vec());
+    }
+    /// A command followed by long numbers.
+    fn longs(&mut self, b: &[u8], v: &[i64]) {
+        let mut c = b.to_vec();
+        v.iter().for_each(|v| long(&mut c, *v));
+        self.0.push(c);
+    }
+    /// A command followed by short numbers.
+    fn shorts(&mut self, b: &[u8], v: &[u16]) {
+        let mut c = b.to_vec();
+        v.iter().for_each(|v| short(&mut c, *v));
+        self.0.push(c);
+    }
+    fn sum(&self) -> i64 {
+        self.0.iter().flatten().map(|b| *b as i64).sum()
+    }
+}
+
+fn um(v: f64) -> i64 {
+    (v * 1000.0).round() as i64
+}
+
+/// Power 0..1 as Ruida's 14-bit value.
+fn power_value(p: f32) -> u16 {
+    (p as f64 * 100.0 * POWER_SCALE).round().clamp(0.0, 16383.0) as u16
+}
+
+/// One entry of the job's layer table.
+struct Part {
+    layer: usize,
+    speed: f64,
+    power: f32,
+    bounds: BBox,
+}
+
+/// Bounds as (left, top, right, bottom) in the laser's µm, Y counting down.
+fn corners(b: &BBox, dev: &Device) -> ([i64; 2], [i64; 2]) {
+    if b.is_empty() {
+        return ([0, 0], [0, 0]);
+    }
+    ([um(b.min.x), um(dev.height - b.max.y)], [um(b.max.x), um(dev.height - b.min.y)])
+}
+
+/// Everything before the first layer: process start, bounds and the layer table.
+fn header(out: &mut Commands, parts: &[Part], dev: &Device) {
+    let mut all = BBox::EMPTY;
+    for p in parts {
+        all = all.union(&p.bounds);
+    }
+    let (min, max) = corners(&all, dev);
+    out.raw(&[0xD8, 0x10]); // positions count from the machine's zero
+    out.raw(&[0xE6, 0x01]); // absolute coordinates
+    out.raw(&[0xF0]);
+    out.raw(&[0xF1, 0x02, 0x00]); // no block cutting
+    out.raw(&[0xD8, 0x00]); // start process
+    out.longs(&[0xE7, 0x06], &[0, 0]); // feed repeat
+    out.raw(&[0xE7, 0x38, 0x00]); // no feed auto pause
+    out.longs(&[0xE7, 0x03], &min);
+    out.longs(&[0xE7, 0x07], &max);
+    out.longs(&[0xE7, 0x50], &min);
+    out.longs(&[0xE7, 0x51], &max);
+    out.shorts(&[0xE7, 0x04], &[1, 1, 0, 0, 0, 0, 0]); // process repeat: once
+    out.raw(&[0xE7, 0x05, 0x00]);
+    for (i, p) in parts.iter().enumerate() {
+        let n = i as u8;
+        let v = power_value(p.power);
+        let (min, max) = corners(&p.bounds, dev);
+        out.longs(&[0xC9, 0x04, n], &[um(p.speed)]);
+        // lowest and highest power, laser 1 and laser 2
+        for c in [0x31, 0x32, 0x41, 0x42] {
+            out.shorts(&[0xC6, c, n], &[v]);
+        }
+        let c = crate::model::layer_rgb(p.layer);
+        out.longs(&[0xCA, 0x06, n], &[c[0] as i64 | (c[1] as i64) << 8 | (c[2] as i64) << 16]);
+        out.raw(&[0xCA, 0x41, n, 0x00]); // work mode
+        out.longs(&[0xE7, 0x52, n], &min);
+        out.longs(&[0xE7, 0x53, n], &max);
+        out.longs(&[0xE7, 0x61, n], &min);
+        out.longs(&[0xE7, 0x62, n], &max);
+    }
+    out.raw(&[0xCA, 0x22, parts.len().saturating_sub(1) as u8]); // highest layer number
+    for (cmd, axis) in [(0x54, 0), (0x54, 1), (0x55, 0), (0x55, 1)] {
+        out.longs(&[0xE7, cmd, axis], &[0]); // pen and layer offsets
+    }
+    out.longs(&[0xF1, 0x03], &[0, 0]); // display offset
+    out.longs(&[0xE7, 0x0A], &[0]); // feed info
+    out.raw(&[0xEA, 0x00]); // array start
+    out.raw(&[0xE7, 0x60, 0x00]);
+    out.raw(&[0xE7, 0x0B, 0x00]);
+    out.longs(&[0xE7, 0x13], &min);
+    out.longs(&[0xE7, 0x17], &max);
+    out.longs(&[0xE7, 0x23], &[0, 0]);
+    out.raw(&[0xE7, 0x24, 0x00]);
+    // one copy; the other numbers aren't documented, and are the ones MeerK40t sends (1123, -3328, 4, 3480)
+    out.shorts(&[0xE7, 0x08], &[1, 1, 0, 1123, 13056, 4, 3480]);
+}
+
+/// The start of a layer's cuts.
+fn layer_start(out: &mut Commands, n: usize, air: bool) {
+    out.raw(&[0xCA, 0x02, n as u8]);
+    out.raw(&[0xCA, 0x01, 0x10]); // laser device 0
+    out.raw(&[0xCA, 0x01, if air { 0x13 } else { 0x12 }]);
+}
+
+/// A layer's speed is known: no beam delays, tube on.
+fn layer_settings(out: &mut Commands, speed: f64, power: f32) {
+    out.longs(&[0xC9, 0x02], &[um(speed)]);
+    out.longs(&[0xC6, 0x12], &[0]); // laser on delay
+    out.longs(&[0xC6, 0x13], &[0]); // laser off delay
+    set_power(out, power);
+    out.raw(&[0xCA, 0x03, 0x01]);
+}
+
+fn set_power(out: &mut Commands, power: f32) {
+    for c in [0x01, 0x02, 0x21, 0x22] {
+        out.shorts(&[0xC6, c], &[power_value(power)]);
+    }
+}
+
+fn layer_end(out: &mut Commands) {
+    out.raw(&[0xE7, 0x00]);
+    out.raw(&[0xCA, 0x01, 0x00]);
+    out.raw(&[0xCA, 0x01, 0x30]);
+}
+
+fn tail(out: &mut Commands) {
+    // the checksum counts the end byte, but not itself
+    let sum = out.sum() + 0xD7;
+    out.longs(&[0xE5, 0x05], &[sum]);
+    out.raw(&[0xD7]);
+}
+
+/// Nothing in this job fires the laser.
+pub fn is_empty(job: &Job) -> bool {
+    job.moves.iter().all(|m| m.power <= 0.0)
+}
+
 /// The job as Ruida commands (not yet scrambled). Ruida machines count Y down from the back of the bed,
 /// so Y is flipped against the bed height; coordinates and speeds are in µm and µm/s.
-pub fn job_bytes(job: &Job, dev: &Device) -> Vec<u8> {
-    let um = |v: f64| (v * 1000.0).round() as i64;
-    let xy = |out: &mut Vec<u8>, x: f64, y: f64| {
-        long(out, um(x));
-        long(out, um(dev.height - y));
-    };
-    let mut out = Vec::new();
-    out.extend([0xCA, 0x01, 0x00]);
-    out.extend([0xCA, 0x02, 0x00]);
-    let (mut speed, mut power) = (-1.0f64, -1.0f64);
-    let mut at: Option<crate::geom::P2> = None;
-    for m in &job.moves {
-        if m.power <= 0.0 {
-            out.push(0x88);
-            xy(&mut out, m.to.x, m.to.y);
-        } else {
-            if at.map(|p| p.dist(m.from) > 1e-6).unwrap_or(true) {
-                out.push(0x88);
-                xy(&mut out, m.from.x, m.from.y);
-            }
-            if (m.speed - speed).abs() > 1e-9 {
-                out.extend([0xC9, 0x02]);
-                long(&mut out, um(m.speed));
-                speed = m.speed;
-            }
-            let p = m.power as f64 * 100.0;
-            if (p - power).abs() > 1e-9 {
-                let v = (p * POWER_SCALE).round().clamp(0.0, 16383.0) as u16;
-                out.extend([0xC6, 0x01]);
-                short(&mut out, v);
-                out.extend([0xC6, 0x02]);
-                short(&mut out, v);
-                power = p;
-            }
-            out.push(0xA8);
-            xy(&mut out, m.to.x, m.to.y);
+fn job_commands(job: &Job, dev: &Device) -> Commands {
+    let mut parts: Vec<Part> = Vec::new();
+    for m in job.moves.iter().filter(|m| m.power > 0.0) {
+        let i = parts.iter().position(|p| p.layer == m.layer).unwrap_or_else(|| {
+            parts.push(Part { layer: m.layer, speed: m.speed, power: 0.0, bounds: BBox::EMPTY });
+            parts.len() - 1
+        });
+        let p = &mut parts[i];
+        p.speed = p.speed.max(m.speed);
+        p.power = p.power.max(m.power);
+        p.bounds.add(m.from);
+        p.bounds.add(m.to);
+    }
+    let mut out = Commands::default();
+    header(&mut out, &parts, dev);
+    let xy = |p: P2| [um(p.x), um(dev.height - p.y)];
+    let (mut speed, mut power) = (-1.0f64, 0u16);
+    let mut open: Option<usize> = None;
+    let mut at: Option<P2> = None;
+    // the next burn after each move: travel belongs to the layer it leads to
+    let mut next: Vec<Option<usize>> = vec![None; job.moves.len()];
+    let mut burn = None;
+    for (i, m) in job.moves.iter().enumerate().rev() {
+        if m.power > 0.0 {
+            burn = Some(i);
         }
+        next[i] = burn;
+    }
+    for (m, next) in job.moves.iter().zip(next) {
+        if let Some(b) = next.map(|i| &job.moves[i]) {
+            let n = parts.iter().position(|p| p.layer == b.layer).unwrap_or(0);
+            if open != Some(n) {
+                if open.is_some() {
+                    layer_end(&mut out);
+                }
+                layer_start(&mut out, n, job.air.contains(&b.layer));
+                layer_settings(&mut out, b.speed, b.power);
+                (speed, power) = (b.speed, power_value(b.power));
+                open = Some(n);
+            }
+        }
+        if m.power <= 0.0 {
+            out.longs(&[0x88], &xy(m.to));
+            at = Some(m.to);
+            continue;
+        }
+        if at.map(|p| p.dist(m.from) > 1e-6).unwrap_or(true) {
+            out.longs(&[0x88], &xy(m.from));
+        }
+        if (m.speed - speed).abs() > 1e-9 {
+            out.longs(&[0xC9, 0x02], &[um(m.speed)]);
+            speed = m.speed;
+        }
+        if power_value(m.power) != power {
+            set_power(&mut out, m.power);
+            power = power_value(m.power);
+        }
+        out.longs(&[0xA8], &xy(m.to));
         at = Some(m.to);
     }
-    out.extend([0xE7, 0x00]);
-    out.push(0xD7);
+    layer_end(&mut out);
+    tail(&mut out);
+    out
+}
+
+/// A job that goes once around what `job` burns, with travel moves only: no cut command, and power 0.
+fn frame_commands(job: &Job, dev: &Device) -> Commands {
+    let mut b = BBox::EMPTY;
+    for m in job.moves.iter().filter(|m| m.power > 0.0) {
+        b.add(m.from);
+        b.add(m.to);
+    }
+    let mut out = Commands::default();
+    header(&mut out, &[Part { layer: 0, speed: dev.rapid_speed, power: 0.0, bounds: b }], dev);
+    layer_start(&mut out, 0, false);
+    out.longs(&[0xC9, 0x02], &[um(dev.rapid_speed)]);
+    set_power(&mut out, 0.0);
+    if !b.is_empty() {
+        let ([x0, y0], [x1, y1]) = corners(&b, dev);
+        for p in [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]] {
+            out.longs(&[0x88], &p);
+        }
+    }
+    layer_end(&mut out);
+    tail(&mut out);
     out
 }
 
 /// An .rd file: the scrambled job.
 pub fn rd_file(job: &Job, dev: &Device) -> Vec<u8> {
-    swizzle(&job_bytes(job, dev))
+    swizzle(&job_commands(job, dev).0.concat())
 }
 
-/// Network packets: 16-bit sum of the scrambled payload, then the payload.
-pub fn packets(job: &Job, dev: &Device) -> Vec<Vec<u8>> {
-    rd_file(job, dev)
-        .chunks(PACKET)
-        .map(|c| {
-            let sum: u16 = c.iter().fold(0u16, |s, b| s.wrapping_add(*b as u16));
-            let mut p = vec![(sum >> 8) as u8, sum as u8];
-            p.extend_from_slice(c);
-            p
-        })
-        .collect()
+/// One network packet: 16-bit sum of the scrambled payload, then the payload.
+fn packet(data: &[u8]) -> Vec<u8> {
+    let c = swizzle(data);
+    let sum: u16 = c.iter().fold(0u16, |s, b| s.wrapping_add(*b as u16));
+    let mut p = vec![(sum >> 8) as u8, sum as u8];
+    p.extend(c);
+    p
 }
 
-/// Send a job to the controller at `ip` in the background; the result appears in the returned slot.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn send(job: &Job, dev: &Device, ip: &str) -> std::sync::Arc<std::sync::Mutex<Option<Result<String, String>>>> {
-    use std::net::UdpSocket;
-    let slot = std::sync::Arc::new(std::sync::Mutex::new(None));
-    let out = slot.clone();
-    let pkts = packets(job, dev);
-    let ip = ip.trim().to_string();
-    std::thread::spawn(move || {
-        let run = || -> Result<String, String> {
-            let sock = UdpSocket::bind(("0.0.0.0", PORT_FROM_LASER)).map_err(|e| format!("can't open UDP port {PORT_FROM_LASER}: {e}"))?;
-            sock.set_read_timeout(Some(std::time::Duration::from_secs(4))).ok();
-            let n = pkts.len();
-            for (i, p) in pkts.iter().enumerate() {
-                let mut ok = false;
-                for _try in 0..3 {
-                    sock.send_to(p, (ip.as_str(), PORT_TO_LASER)).map_err(|e| format!("couldn't reach {ip}: {e}"))?;
-                    let mut buf = [0u8; 64];
-                    match sock.recv_from(&mut buf) {
-                        // 0xC6 = accepted; 0x46 = checksum error, send again
-                        Ok((k, _)) if k > 0 && unswizzle_byte(buf[0]) == 0xC6 => {
-                            ok = true;
-                            break;
-                        }
-                        _ => continue,
-                    }
-                }
-                if !ok {
-                    return Err(format!("the laser at {ip} didn't accept packet {} of {n}", i + 1));
-                }
-            }
-            Ok(format!("Sent {n} packet(s) to the Ruida controller at {ip}"))
-        };
-        *out.lock().unwrap() = Some(run());
-    });
-    slot
+/// Network packets of whole commands.
+fn packets(cmds: &Commands) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut data: Vec<u8> = Vec::new();
+    for c in &cmds.0 {
+        if !data.is_empty() && data.len() + c.len() > PACKET {
+            out.push(packet(&data));
+            data.clear();
+        }
+        data.extend(c);
+    }
+    if !data.is_empty() {
+        out.push(packet(&data));
+    }
+    out
+}
+
+/// What the Laser panel can ask of a transfer that is under way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ask {
+    Pause = 1,
+    Resume = 2,
+    Stop = 3,
+}
+
+/// A conversation with the controller in the background.
+#[derive(Default)]
+pub struct Running {
+    /// The outcome, once it's over.
+    pub result: Mutex<Option<Result<String, String>>>,
+    /// How much has been sent, 0..1000.
+    pub progress: AtomicU32,
+    /// An `Ask` waiting to be passed on, or 0.
+    ask: AtomicU8,
+}
+
+impl Running {
+    /// Pass a request on to this conversation. False when it's already over: send it on its own then.
+    pub fn ask(&self, a: Ask) -> bool {
+        // holding `result` keeps the conversation from ending in between, which would lose a Stop
+        let Ok(r) = self.result.lock() else { return false };
+        if r.is_some() {
+            return false;
+        }
+        // a Stop is never replaced by a later Pause
+        if self.ask.load(Ordering::SeqCst) != Ask::Stop as u8 {
+            self.ask.store(a as u8, Ordering::SeqCst);
+        }
+        true
+    }
+    pub fn over(&self) -> bool {
+        self.result.lock().map(|r| r.is_some()).unwrap_or(true)
+    }
+}
+
+/// What to send.
+struct Talk {
+    packets: Vec<Vec<u8>>,
+    /// Check that the controller answers before sending any of it.
+    greet: bool,
+    /// How long to wait for the answer to a packet.
+    wait: Duration,
+    done: String,
+}
+
+/// Send a job; the laser starts burning it.
+pub fn send(job: &Job, dev: &Device) -> Arc<Running> {
+    start(dev, Talk { packets: packets(&job_commands(job, dev)), greet: true, wait: ANSWER, done: format!("Job sent to the Ruida controller at {}", dev.ip.trim()) })
+}
+
+/// Trace around the job with the laser off.
+pub fn frame(job: &Job, dev: &Device) -> Arc<Running> {
+    start(dev, Talk { packets: packets(&frame_commands(job, dev)), greet: true, wait: ANSWER, done: "Frame sent to the Ruida controller".into() })
+}
+
+pub fn home(dev: &Device) -> Arc<Running> {
+    // the controller may not answer until the head is home
+    start(dev, Talk { packets: vec![packet(&HOME)], greet: true, wait: Duration::from_secs(40), done: "Ruida laser homed".into() })
+}
+
+pub fn pause(dev: &Device) -> Arc<Running> {
+    start(dev, Talk { packets: vec![packet(&PAUSE)], greet: false, wait: ANSWER, done: "Ruida job paused".into() })
+}
+
+pub fn resume(dev: &Device) -> Arc<Running> {
+    start(dev, Talk { packets: vec![packet(&RESUME)], greet: false, wait: ANSWER, done: "Ruida job resumed".into() })
+}
+
+pub fn stop(dev: &Device) -> Arc<Running> {
+    // no packets: only the Stop
+    let r = Arc::new(Running::default());
+    r.ask(Ask::Stop);
+    start_as(r, dev, Talk { packets: Vec::new(), greet: false, wait: ANSWER, done: String::new() })
+}
+
+const ANSWER: Duration = Duration::from_secs(8);
+
+fn start(dev: &Device, talk: Talk) -> Arc<Running> {
+    start_as(Arc::new(Running::default()), dev, talk)
 }
 
 #[cfg(target_arch = "wasm32")]
-pub fn send(_job: &Job, _dev: &Device, _ip: &str) -> std::sync::Arc<std::sync::Mutex<Option<Result<String, String>>>> {
-    std::sync::Arc::new(std::sync::Mutex::new(Some(Err("Sending to a network laser isn't possible from the browser.".into()))))
+fn start_as(run: Arc<Running>, _dev: &Device, talk: Talk) -> Arc<Running> {
+    let _ = (talk.packets, talk.greet, talk.wait, talk.done);
+    *run.result.lock().unwrap() = Some(Err("Network lasers can't be reached from the browser.".into()));
+    run
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn start_as(run: Arc<Running>, dev: &Device, talk: Talk) -> Arc<Running> {
+    let ip = dev.ip.trim().to_string();
+    let r = run.clone();
+    std::thread::spawn(move || {
+        let sock = net::open(&ip, PORT_TO_LASER, PORT_FROM_LASER);
+        net::converse(sock, &talk, &r);
+    });
+    run
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod net {
+    use super::*;
+    use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
+    use std::time::Instant;
+
+    pub struct Wire {
+        sock: UdpSocket,
+        to: SocketAddr,
+    }
+
+    const TICK: Duration = Duration::from_millis(50);
+    const AT_THE_PANEL: &str = "If the laser is moving, stop it with the Stop button on its own panel or its emergency stop.";
+
+    pub fn open(ip: &str, port: u16, from: u16) -> Result<Wire, String> {
+        let to = (ip, port).to_socket_addrs().map_err(|e| format!("can't find {ip}: {e}"))?.find(|a| a.is_ipv4()).ok_or_else(|| format!("can't find {ip}"))?;
+        let sock = UdpSocket::bind(("0.0.0.0", from)).map_err(|e| format!("can't open UDP port {from} (is another laser program running?): {e}"))?;
+        sock.set_read_timeout(Some(TICK)).map_err(|e| e.to_string())?;
+        Ok(Wire { sock, to })
+    }
+
+    impl Wire {
+        fn send(&self, p: &[u8]) -> Result<(), String> {
+            self.sock.send_to(p, self.to).map(|_| ()).map_err(|e| format!("couldn't reach {}: {e}", self.to.ip()))
+        }
+        /// A one-byte answer from the controller, waiting a moment for it.
+        fn answer(&self) -> Option<u8> {
+            let mut buf = [0u8; 1024];
+            match self.sock.recv_from(&mut buf) {
+                Ok((1, from)) if from.ip() == self.to.ip() => Some(unswizzle_byte(buf[0])),
+                Ok(_) => None,
+                Err(e) => {
+                    // Windows reports an unreachable port at once: don't spin on it
+                    if !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) {
+                        std::thread::sleep(TICK);
+                    }
+                    None
+                }
+            }
+        }
+    }
+
+    fn asked(run: &Running) -> u8 {
+        run.ask.load(Ordering::SeqCst)
+    }
+
+    /// Take a request to carry it out, unless another (a Stop) has just replaced it.
+    fn take(run: &Running, a: Ask) -> bool {
+        run.ask.compare_exchange(a as u8, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok()
+    }
+
+    enum End {
+        Done,
+        /// Stop was pressed; `owed` answers to earlier packets may still arrive.
+        Stop { owed: usize },
+    }
+
+    /// Carry the conversation out, and any Pause, Resume or Stop asked for on the way.
+    pub fn converse(wire: Result<Wire, String>, talk: &Talk, run: &Running) {
+        let wire = match wire {
+            Ok(w) => w,
+            Err(e) => {
+                let e = if asked(run) == Ask::Stop as u8 { format!("{e}. The Stop was not sent. {AT_THE_PANEL}") } else { e };
+                if let Ok(mut g) = run.result.lock() {
+                    *g = Some(Err(e));
+                }
+                return;
+            }
+        };
+        let mut stopped = false;
+        let mut result = match transfer(&wire, talk, run) {
+            Ok(End::Done) => Ok(talk.done.clone()),
+            Ok(End::Stop { owed }) => {
+                stopped = true;
+                send_stop(&wire, owed)
+            }
+            Err(e) => Err(e),
+        };
+        // a request that came in at the very end is still carried out
+        loop {
+            let Ok(mut g) = run.result.lock() else { return };
+            let a = run.ask.swap(0, Ordering::SeqCst);
+            if a == 0 || stopped {
+                drop(wire); // frees the port for the next conversation
+                *g = Some(result);
+                return;
+            }
+            drop(g);
+            if a == Ask::Stop as u8 {
+                stopped = true;
+                result = send_stop(&wire, 1);
+            } else if result.is_ok() {
+                result = pass_on(&wire, a);
+            }
+        }
+    }
+
+    fn transfer(wire: &Wire, talk: &Talk, run: &Running) -> Result<End, String> {
+        let stop = |owed| Ok(End::Stop { owed });
+        if asked(run) == Ask::Stop as u8 {
+            return stop(0);
+        }
+        if talk.greet {
+            let mut met = false;
+            for _ in 0..4 {
+                wire.send(&packet(&[ENQ]))?;
+                let until = Instant::now() + Duration::from_secs(1);
+                while !met && Instant::now() < until {
+                    if asked(run) == Ask::Stop as u8 {
+                        return stop(1);
+                    }
+                    met = wire.answer() == Some(ACK);
+                }
+                if met {
+                    break;
+                }
+            }
+            if !met {
+                return Err(format!("no answer from a Ruida controller at {}. Nothing was sent. Check the address and that the laser is on.", wire.to.ip()));
+            }
+            // drop answers left over from before
+            let quiet = Instant::now() + TICK * 4;
+            while Instant::now() < quiet {
+                wire.answer();
+            }
+        }
+        let n = talk.packets.len();
+        for (i, p) in talk.packets.iter().enumerate() {
+            wire.send(p)?;
+            let mut until = Instant::now() + talk.wait;
+            let mut again = 0;
+            loop {
+                if asked(run) == Ask::Stop as u8 {
+                    return stop(1);
+                }
+                match wire.answer() {
+                    Some(ACK) => break,
+                    // it arrived damaged and wasn't used, so sending it again is safe
+                    Some(ERR | NAK) if again < 5 => {
+                        again += 1;
+                        wire.send(p)?;
+                        until = Instant::now() + talk.wait;
+                    }
+                    Some(ERR | NAK) => return Err(give_up(wire, i, n, "kept refusing")),
+                    _ => {}
+                }
+                // no answer: the packet may still have been taken, and sending it twice could burn it twice
+                if Instant::now() > until {
+                    return Err(give_up(wire, i, n, "didn't answer"));
+                }
+            }
+            run.progress.store(((i + 1) * 1000 / n) as u32, Ordering::Relaxed);
+            // the laser may have been paused at its own panel
+            if take(run, Ask::Resume) {
+                pass_on(wire, Ask::Resume as u8)?;
+            }
+            // pause between packets, and send no more until Resume
+            if i + 1 < n && take(run, Ask::Pause) {
+                pass_on(wire, Ask::Pause as u8)?;
+                loop {
+                    if asked(run) == Ask::Stop as u8 {
+                        return stop(0);
+                    }
+                    if take(run, Ask::Resume) {
+                        pass_on(wire, Ask::Resume as u8)?;
+                        break;
+                    }
+                    std::thread::sleep(TICK);
+                }
+            }
+        }
+        Ok(End::Done)
+    }
+
+    /// The rest of a job can't be sent: don't leave the laser burning half of it.
+    fn give_up(wire: &Wire, i: usize, n: usize, what: &str) -> String {
+        let end = if n == 1 {
+            String::new()
+        } else if send_stop(wire, 1).is_ok() {
+            " The job was stopped.".into()
+        } else {
+            format!(" The laser didn't confirm the Stop either. {AT_THE_PANEL}")
+        };
+        format!("the laser at {} {what} packet {} of {n}.{end}", wire.to.ip(), i + 1)
+    }
+
+    fn wait_ack(wire: &Wire, t: Duration) -> bool {
+        let until = Instant::now() + t;
+        while Instant::now() < until {
+            if wire.answer() == Some(ACK) {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn pass_on(wire: &Wire, a: u8) -> Result<String, String> {
+        let (cmd, what) = if a == Ask::Pause as u8 { (PAUSE, "Pause") } else { (RESUME, "Resume") };
+        wire.send(&packet(&cmd))?;
+        if wait_ack(wire, Duration::from_secs(4)) {
+            Ok(format!("Ruida: {what} sent"))
+        } else {
+            Err(format!("the laser didn't answer to {what}. {AT_THE_PANEL}"))
+        }
+    }
+
+    /// Stop the laser. `owed` answers to earlier packets may arrive first and don't count as the Stop's.
+    fn send_stop(wire: &Wire, owed: usize) -> Result<String, String> {
+        let mut acks = 0;
+        // stopping twice does no harm, so ask until it's certain
+        for _ in 0..4 + owed {
+            if wire.send(&packet(&STOP)).is_ok() && wait_ack(wire, Duration::from_millis(700)) {
+                acks += 1;
+                if acks > owed {
+                    return Ok("Ruida laser stopped".into());
+                }
+            }
+        }
+        Err(format!("the laser didn't confirm the Stop. {AT_THE_PANEL}"))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::sync::mpsc::{channel, Receiver};
+
+        const OK: u8 = 0xC6; // as the controller sends it
+
+        /// A pretend controller. `reply` gets each packet's number and its unscrambled bytes, and gives the raw
+        /// answer (or none). Everything received is passed back.
+        fn fake(reply: impl Fn(usize, &[u8]) -> Option<u8> + Send + 'static) -> (Wire, Receiver<Vec<u8>>) {
+            let laser = UdpSocket::bind("127.0.0.1:0").unwrap();
+            laser.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            let wire = open("127.0.0.1", laser.local_addr().unwrap().port(), 0).unwrap();
+            let (tx, rx) = channel();
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 2048];
+                let mut i = 0;
+                while let Ok((k, from)) = laser.recv_from(&mut buf) {
+                    let sum: u16 = buf[2..k].iter().fold(0, |s, b| s.wrapping_add(*b as u16));
+                    assert_eq!([buf[0], buf[1]], sum.to_be_bytes());
+                    let data: Vec<u8> = buf[2..k].iter().map(|b| unswizzle_byte(*b)).collect();
+                    let r = reply(i, &data);
+                    i += 1;
+                    if tx.send(data).is_err() {
+                        return;
+                    }
+                    if let Some(r) = r {
+                        laser.send_to(&[r], from).unwrap();
+                    }
+                }
+            });
+            (wire, rx)
+        }
+
+        fn talk(n: u8, greet: bool) -> Talk {
+            Talk { packets: (0..n).map(|i| packet(&[0xCA, 0x02, i])).collect(), greet, wait: Duration::from_millis(400), done: "done".into() }
+        }
+
+        fn outcome(run: &Running) -> Result<String, String> {
+            run.result.lock().unwrap().clone().unwrap()
+        }
+
+        #[test]
+        fn a_job_is_sent_when_the_controller_says_ok() {
+            let (w, rx) = fake(|_, _| Some(OK));
+            let run = Running::default();
+            converse(Ok(w), &talk(3, true), &run);
+            assert_eq!(outcome(&run), Ok("done".into()));
+            assert_eq!(run.progress.load(Ordering::Relaxed), 1000);
+            let got: Vec<_> = rx.try_iter().collect();
+            assert_eq!(got, vec![vec![ENQ], vec![0xCA, 2, 0], vec![0xCA, 2, 1], vec![0xCA, 2, 2]]);
+        }
+
+        #[test]
+        fn nothing_is_sent_to_a_laser_that_does_not_answer() {
+            let (w, rx) = fake(|_, _| None);
+            let run = Running::default();
+            converse(Ok(w), &talk(2, true), &run);
+            assert!(outcome(&run).unwrap_err().contains("Nothing was sent"));
+            assert!(rx.try_iter().all(|d| d == [ENQ]));
+        }
+
+        #[test]
+        fn a_refused_packet_is_sent_again_but_an_unanswered_one_is_not() {
+            // 0x46 on the wire: arrived damaged
+            assert_eq!(unswizzle_byte(0x46), ERR);
+            let (w, rx) = fake(|i, _| Some(if i == 0 { 0x46 } else { OK }));
+            let run = Running::default();
+            converse(Ok(w), &talk(1, false), &run);
+            assert!(outcome(&run).is_ok());
+            assert_eq!(rx.try_iter().count(), 2);
+
+            // the second packet's answer is lost: it isn't repeated, and the job is stopped
+            let (w, rx) = fake(|_, d| (d != [0xCA, 2, 1]).then_some(OK));
+            let run = Running::default();
+            converse(Ok(w), &talk(3, false), &run);
+            assert!(outcome(&run).unwrap_err().contains("The job was stopped"));
+            let got: Vec<_> = rx.try_iter().collect();
+            assert_eq!(got[..2], [vec![0xCA, 2, 0], vec![0xCA, 2, 1]]);
+            assert!(got.len() > 2 && got[2..].iter().all(|d| *d == STOP), "{got:?}");
+        }
+
+        #[test]
+        fn stop_reaches_the_laser_in_the_middle_of_a_job() {
+            // the controller goes quiet at the third packet, as when its memory is full
+            let (w, rx) = fake(|_, d| (d != [0xCA, 2, 2]).then_some(OK));
+            let run = Arc::new(Running::default());
+            let r = run.clone();
+            let mut t = talk(50, false);
+            t.wait = Duration::from_secs(15);
+            let h = std::thread::spawn(move || converse(Ok(w), &t, &r));
+            while rx.recv().unwrap() != [0xCA, 2, 2] {}
+            let from = Instant::now();
+            assert!(run.ask(Ask::Stop));
+            assert!(run.ask(Ask::Pause), "still running");
+            h.join().unwrap();
+            assert!(from.elapsed() < Duration::from_secs(5));
+            assert_eq!(outcome(&run), Ok("Ruida laser stopped".into()));
+            assert!(rx.try_iter().all(|d| d == STOP), "nothing but Stop after Stop");
+            assert!(!run.ask(Ask::Stop), "over: the app sends the Stop on its own");
+        }
+
+        #[test]
+        fn a_late_answer_is_not_taken_for_the_stop() {
+            // one answer arrives for something sent before, none for the Stop
+            let (w, _rx) = fake(|i, _| (i == 0).then_some(OK));
+            assert!(send_stop(&w, 1).is_err());
+        }
+
+        #[test]
+        fn pause_holds_the_rest_until_resume() {
+            let (w, rx) = fake(|_, _| Some(OK));
+            let run = Arc::new(Running::default());
+            run.ask(Ask::Pause);
+            let r = run.clone();
+            let h = std::thread::spawn(move || converse(Ok(w), &talk(3, false), &r));
+            assert_eq!(rx.recv().unwrap(), [0xCA, 2, 0]);
+            assert_eq!(rx.recv().unwrap(), PAUSE);
+            assert!(rx.recv_timeout(Duration::from_millis(400)).is_err(), "nothing while paused");
+            assert!(run.ask(Ask::Resume));
+            h.join().unwrap();
+            assert_eq!(rx.try_iter().collect::<Vec<_>>(), vec![RESUME.to_vec(), vec![0xCA, 2, 1], vec![0xCA, 2, 2]]);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -162,18 +788,102 @@ mod tests {
         assert_eq!(v, vec![0, 0, 6, 13, 32]);
         assert!(v.iter().all(|b| *b < 0x80));
     }
-    #[test]
-    fn a_square_becomes_moves_and_cuts() {
-        let mut d = crate::model::Document::default();
-        d.shapes.push(crate::model::Shape::new(crate::model::ShapeKind::Rect { w: 10.0, h: 10.0, cr: 0.0 }, crate::geom::Xform::translate(50.0, 50.0), 0));
+    fn square(d: &mut crate::model::Document, x: f64, layer: usize) {
+        d.shapes.push(crate::model::Shape::new(crate::model::ShapeKind::Rect { w: 10.0, h: 10.0, cr: 0.0 }, crate::geom::Xform::translate(x, 50.0), layer));
         d.sync_cuts();
+    }
+    /// Where a command first appears.
+    fn find(c: &Commands, b: &[u8]) -> usize {
+        c.0.iter().position(|c| c.starts_with(b)).unwrap_or_else(|| panic!("no {b:02X?}"))
+    }
+    fn args(c: &Commands, b: &[u8], n: usize) -> Vec<i64> {
+        c.0[find(c, b)][b.len()..].chunks(n).map(|v| v.iter().fold(0, |a, b| a << 7 | *b as i64)).collect()
+    }
+
+    #[test]
+    fn the_ok_answer_is_recognized() {
+        assert_eq!(unswizzle_byte(0xC6), ACK);
+    }
+
+    #[test]
+    fn a_job_has_its_header_layers_air_and_checksum() {
+        let mut d = crate::model::Document::default();
+        square(&mut d, 50.0, 0);
+        square(&mut d, 80.0, 1);
+        for (c, (speed, power, air)) in d.cuts.iter_mut().zip([(20.0, 50.0, true), (100.0, 10.0, false)]) {
+            (c.speed, c.max_power, c.air_assist) = (speed, power, air);
+        }
         let dev = Device::default();
         let job = crate::gcode::build_job(&d, &dev, None);
-        let raw = job_bytes(&job, &dev);
-        assert_eq!(raw.iter().filter(|b| **b == 0xA8).count() >= 4, true);
-        assert_eq!(*raw.last().unwrap(), 0xD7);
-        let p = packets(&job, &dev);
-        let sum: u16 = p[0][2..].iter().fold(0u16, |s, b| s.wrapping_add(*b as u16));
-        assert_eq!(((p[0][0] as u16) << 8) | p[0][1] as u16, sum);
+        let c = job_commands(&job, &dev);
+        let h = um(dev.height);
+
+        // bounds: both squares, Y from the back
+        assert!(find(&c, &[0xD8, 0x00]) < find(&c, &[0xE7, 0x03]));
+        assert_eq!(args(&c, &[0xE7, 0x03], 5), [45_000, h - 55_000]);
+        assert_eq!(args(&c, &[0xE7, 0x07], 5), [85_000, h - 45_000]);
+        // the layer table
+        assert_eq!(args(&c, &[0xC9, 0x04, 0], 5), [20_000]);
+        assert_eq!(args(&c, &[0xC9, 0x04, 1], 5), [100_000]);
+        assert_eq!(args(&c, &[0xC6, 0x32, 0], 2), [8192]);
+        assert_eq!(args(&c, &[0xE7, 0x52, 1], 5), [75_000, h - 55_000]);
+        assert_eq!(c.0[find(&c, &[0xCA, 0x22])], [0xCA, 0x22, 1]);
+        // each layer's cuts are its own, with its own air
+        let (a, b) = (find(&c, &[0xCA, 0x02, 0]), find(&c, &[0xCA, 0x02, 1]));
+        let has = |r: &[Vec<u8>], x: &[u8]| r.iter().any(|c| c.starts_with(x));
+        assert!(has(&c.0[a..b], &[0xCA, 0x01, 0x13]) && !has(&c.0[a..b], &[0xCA, 0x01, 0x12]));
+        assert!(has(&c.0[b..], &[0xCA, 0x01, 0x12]) && !has(&c.0[b..], &[0xCA, 0x01, 0x13]));
+        assert_eq!(c.0[a..b].iter().filter(|c| c[0] == 0xA8).count(), 4);
+        assert_eq!(c.0[b..].iter().filter(|c| c[0] == 0xA8).count(), 4);
+        // the checksum counts everything before it, and the end byte
+        let n = c.0.len();
+        assert_eq!(c.0[n - 1], [0xD7]);
+        let sum: i64 = c.0[..n - 2].iter().flatten().map(|b| *b as i64).sum::<i64>() + 0xD7;
+        assert_eq!(args(&c, &[0xE5, 0x05], 5), [sum]);
+        // only the first byte of a command has its top bit set, except in two-byte command names
+        assert!(c.0.iter().all(|c| c.iter().skip(1).all(|b| *b < 0x80)));
+    }
+
+    #[test]
+    fn engraving_keeps_its_run_up_moves() {
+        let mut d = crate::model::Document::default();
+        square(&mut d, 50.0, 0);
+        d.cuts[0].mode = crate::model::CutMode::Fill;
+        d.cuts[0].overscan_percent = 5.0;
+        let dev = Device::default();
+        let job = crate::gcode::build_job(&d, &dev, None);
+        let c = job_commands(&job, &dev);
+        let count = |b| c.0.iter().filter(|c| c[0] == b).count();
+        assert!(job.moves.iter().any(|m| m.power <= 0.0 && m.to.x < 44.9), "has overscan");
+        assert_eq!(count(0xA8), job.moves.iter().filter(|m| m.power > 0.0).count());
+        assert!(count(0x88) >= job.moves.iter().filter(|m| m.power <= 0.0).count());
+    }
+
+    #[test]
+    fn framing_never_fires() {
+        let mut d = crate::model::Document::default();
+        square(&mut d, 50.0, 0);
+        let dev = Device::default();
+        let c = frame_commands(&crate::gcode::build_job(&d, &dev, None), &dev);
+        assert!(c.0.iter().all(|c| !(0xA8..=0xAB).contains(&c[0])), "no cut commands");
+        assert!(c.0.iter().filter(|c| c[0] == 0xC6).all(|c| c[c.len() - 2..] == [0, 0]), "no power");
+        assert_eq!(c.0.iter().filter(|c| c[0] == 0x88).count(), 5);
+        assert!(is_empty(&crate::gcode::build_job(&crate::model::Document::default(), &dev, None)));
+    }
+
+    #[test]
+    fn packets_hold_whole_commands() {
+        let mut c = Commands::default();
+        for i in 0..500 {
+            c.longs(&[0xA8], &[i, i]);
+        }
+        let p = packets(&c);
+        assert!(p.len() > 1);
+        let mut all = Vec::new();
+        for p in &p {
+            assert!(p.len() <= PACKET + 2 && (p.len() - 2) % 11 == 0);
+            all.extend(p[2..].iter().map(|b| unswizzle_byte(*b)));
+        }
+        assert_eq!(all, c.0.concat());
     }
 }
