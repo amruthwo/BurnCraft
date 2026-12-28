@@ -1,5 +1,7 @@
 //! Platform differences in one place: native file dialogs on desktop, stand-ins in the browser.
 
+#[cfg(target_arch = "wasm32")]
+use crate::lang::tr;
 #[cfg(not(target_arch = "wasm32"))]
 pub use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult};
 
@@ -102,10 +104,10 @@ mod web {
         parts.push(&js_sys::Uint8Array::from(bytes));
         let opts = web_sys::BlobPropertyBag::new();
         opts.set_type(mime);
-        let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &opts).map_err(|_| "the browser refused the file".to_string())?;
-        let url = web_sys::Url::create_object_url_with_blob(&blob).map_err(|_| "the browser refused the file".to_string())?;
-        let doc = web_sys::window().and_then(|w| w.document()).ok_or("no page")?;
-        let a = doc.create_element("a").ok().and_then(|e| e.dyn_into::<web_sys::HtmlAnchorElement>().ok()).ok_or("no page")?;
+        let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &opts).map_err(|_| tr("the browser refused the file").to_string())?;
+        let url = web_sys::Url::create_object_url_with_blob(&blob).map_err(|_| tr("the browser refused the file").to_string())?;
+        let doc = web_sys::window().and_then(|w| w.document()).ok_or(tr("no page"))?;
+        let a = doc.create_element("a").ok().and_then(|e| e.dyn_into::<web_sys::HtmlAnchorElement>().ok()).ok_or(tr("no page"))?;
         a.set_href(&url);
         a.set_download(name);
         a.click();

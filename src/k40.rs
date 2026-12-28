@@ -10,6 +10,7 @@
 //! head where it was, and BurnCraft keeps the head at home between jobs. Laser power is set with the knob on
 //! the machine: the board only switches the laser on and off.
 
+use crate::lang::{tr, tf};
 use crate::gcode::{Device, Job};
 use crate::geom::*;
 
@@ -498,17 +499,17 @@ pub mod usb {
                 .wait()
                 .map_err(|e| e.to_string())?
                 .find(|d| d.vendor_id() == VENDOR_ID && d.product_id() == PRODUCT_ID)
-                .ok_or("No K40 (M2 Nano, USB 1a86:5512) found. Check the USB cable and that the laser is switched on.")?;
-            let dev = info.open().wait().map_err(|e| format!("can't open the K40's USB device: {e}{}", permission_hint()))?;
+                .ok_or(tr("No K40 (M2 Nano, USB 1a86:5512) found. Check the USB cable and that the laser is switched on."))?;
+            let dev = info.open().wait().map_err(|e| tf!("can't open the K40's USB device: {e}{0}", e = e, 0 = permission_hint()))?;
             // Linux binds the board to its ch341 serial driver: take it over
             #[cfg(target_os = "linux")]
-            let iface = dev.detach_and_claim_interface(0).wait().map_err(|e| format!("can't claim the K40's USB interface: {e}{}", permission_hint()))?;
+            let iface = dev.detach_and_claim_interface(0).wait().map_err(|e| tf!("can't claim the K40's USB interface: {e}{0}", e = e, 0 = permission_hint()))?;
             #[cfg(not(target_os = "linux"))]
-            let iface = dev.claim_interface(0).wait().map_err(|e| format!("can't claim the K40's USB interface: {e}{}", permission_hint()))?;
+            let iface = dev.claim_interface(0).wait().map_err(|e| tf!("can't claim the K40's USB interface: {e}{0}", e = e, 0 = permission_hint()))?;
             iface
                 .control_out(ControlOut { control_type: ControlType::Vendor, recipient: Recipient::Device, request: 177, value: 0x0102, index: 0, data: &[] }, Duration::from_millis(2000))
                 .wait()
-                .map_err(|e| format!("the K40 didn't accept the start-up request: {e}"))?;
+                .map_err(|e| tf!("the K40 didn't accept the start-up request: {e}", e = e))?;
             let out = iface.endpoint::<Bulk, Out>(0x02).map_err(|e| e.to_string())?;
             let inp = iface.endpoint::<Bulk, In>(0x82).map_err(|e| e.to_string())?;
             let mut b = Board { out, inp };
@@ -549,18 +550,18 @@ pub mod usb {
             let mut crc_errors = 0;
             loop {
                 if stop.load(Ordering::Relaxed) {
-                    return Err("stopped".into());
+                    return Err(tr("stopped").into());
                 }
                 while self.status() == Some(BUFFER_FULL) {
                     if stop.load(Ordering::Relaxed) {
-                        return Err("stopped".into());
+                        return Err(tr("stopped").into());
                     }
                     std::thread::sleep(Duration::from_millis(20));
                 }
                 if self.write(p).is_err() {
                     timeouts += 1;
                     if timeouts >= TRIES * 2 {
-                        return Err(format!("the laser isn't responding ({timeouts} USB timeouts)"));
+                        return Err(tf!("the laser isn't responding ({timeouts} USB timeouts)", timeouts = timeouts));
                     }
                     continue;
                 }
@@ -568,7 +569,7 @@ pub mod usb {
                     Some(CRC_ERROR) => {
                         crc_errors += 1;
                         if crc_errors >= TRIES {
-                            return Err(format!("too many data errors ({crc_errors}); check the USB cable"));
+                            return Err(tf!("too many data errors ({crc_errors}); check the USB cable", crc_errors = crc_errors));
                         }
                     }
                     _ => return Ok(()),
@@ -609,9 +610,9 @@ pub mod usb {
 
     fn permission_hint() -> &'static str {
         if cfg!(target_os = "linux") {
-            " (on Linux, allow your user to use it: add a udev rule for 1a86:5512, see Help → Devices)"
+            tr(" (on Linux, allow your user to use it: add a udev rule for 1a86:5512, see Help → Devices)")
         } else if cfg!(target_os = "windows") {
-            " (on Windows, install the WinUSB driver for the K40 with Zadig, see Help → Devices)"
+            tr(" (on Windows, install the WinUSB driver for the K40 with Zadig, see Help → Devices)")
         } else {
             ""
         }
@@ -636,7 +637,7 @@ pub mod usb {
                     b.wait_finished(&rr.stop);
                 }
                 if rr.stop.load(Ordering::Relaxed) {
-                    return Err("Stopped".into());
+                    return Err(tr("Stopped").into());
                 }
                 Ok(done)
             });

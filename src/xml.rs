@@ -1,5 +1,6 @@
 //! Small, forgiving XML reader/writer — enough for LightBurn project files.
 
+use crate::lang::tr;
 #[derive(Clone, Debug, Default)]
 pub struct Node {
     pub name: String,
@@ -131,15 +132,15 @@ pub fn parse(src: &str) -> Result<Node, String> {
     while i < b.len() {
         if b[i] == b'<' {
             if src[i..].starts_with("<!--") {
-                i = src[i..].find("-->").map(|j| i + j + 3).ok_or("unterminated comment")?;
+                i = src[i..].find("-->").map(|j| i + j + 3).ok_or(tr("unterminated comment"))?;
             } else if src[i..].starts_with("<![CDATA[") {
-                let end = src[i..].find("]]>").map(|j| i + j).ok_or("unterminated CDATA")?;
+                let end = src[i..].find("]]>").map(|j| i + j).ok_or(tr("unterminated CDATA"))?;
                 stack.last_mut().unwrap().text.push_str(&src[i + 9..end]);
                 i = end + 3;
             } else if src[i..].starts_with("<?") || src[i..].starts_with("<!") {
-                i = src[i..].find('>').map(|j| i + j + 1).ok_or("unterminated declaration")?;
+                i = src[i..].find('>').map(|j| i + j + 1).ok_or(tr("unterminated declaration"))?;
             } else if src[i..].starts_with("</") {
-                let end = src[i..].find('>').map(|j| i + j).ok_or("unterminated end tag")?;
+                let end = src[i..].find('>').map(|j| i + j).ok_or(tr("unterminated end tag"))?;
                 let name = src[i + 2..end].trim();
                 i = end + 1;
                 if stack.len() > 1 {
@@ -163,7 +164,7 @@ pub fn parse(src: &str) -> Result<Node, String> {
                         j += 1;
                     }
                     if j >= b.len() {
-                        return Err("unexpected end in tag".into());
+                        return Err(tr("unexpected end in tag").into());
                     }
                     if b[j] == b'>' {
                         j += 1;
@@ -171,7 +172,7 @@ pub fn parse(src: &str) -> Result<Node, String> {
                         break;
                     }
                     if b[j] == b'/' {
-                        let k = src[j..].find('>').map(|k| j + k + 1).ok_or("bad empty tag")?;
+                        let k = src[j..].find('>').map(|k| j + k + 1).ok_or(tr("bad empty tag"))?;
                         j = k;
                         stack.last_mut().unwrap().children.push(node);
                         break;
@@ -192,7 +193,7 @@ pub fn parse(src: &str) -> Result<Node, String> {
                         let q = b[j];
                         if q == b'"' || q == b'\'' {
                             let vs = j + 1;
-                            let ve = b[vs..].iter().position(|c| *c == q).map(|p| vs + p).ok_or("unterminated attribute")?;
+                            let ve = b[vs..].iter().position(|c| *c == q).map(|p| vs + p).ok_or(tr("unterminated attribute"))?;
                             node.attrs.push((key, unescape(&src[vs..ve])));
                             j = ve + 1;
                         } else {
@@ -219,7 +220,7 @@ pub fn parse(src: &str) -> Result<Node, String> {
         stack.last_mut().unwrap().children.push(node);
     }
     let doc = stack.pop().unwrap();
-    doc.children.into_iter().next().ok_or_else(|| "no root element".to_string())
+    doc.children.into_iter().next().ok_or_else(|| tr("no root element").to_string())
 }
 
 #[cfg(test)]

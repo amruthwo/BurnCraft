@@ -1,6 +1,7 @@
 //! The tabbed ribbon (big labeled icon buttons grouped by task), the pinned quick-access bar,
 //! and the tool options bar under it.
 
+use crate::lang::{tr, tf};
 use crate::actions::Action;
 use crate::app::{App, ArcMode, RibbonTab, Tool};
 use crate::icons::{self, Icon, Pal};
@@ -125,12 +126,12 @@ pub fn big_button(ui: &mut Ui, app: &App, a: Action, labels: bool, size: f32) ->
     let mut out = ButtonOut { clicked: enabled && resp.clicked(), hovered: resp.hovered(), toggle_pin: false };
     let pinned = app.settings.pinned.iter().any(|p| p == a.id());
     resp.context_menu(|ui| {
-        if ui.button(if pinned { "Remove from quick bar" } else { "Pin to quick bar" }).clicked() {
+        if ui.button(if pinned { tr("Remove from quick bar") } else { tr("Pin to quick bar") }).clicked() {
             out.toggle_pin = true;
             ui.close();
         }
     });
-    let _ = resp.on_hover_text(format!("{}\n(drag to the top bar to pin it)", app.tooltip(a)));
+    let _ = resp.on_hover_text(tf!("{0}\n(drag to the top bar to pin it)", 0 = app.tooltip(a)));
     out
 }
 
@@ -158,12 +159,12 @@ pub fn row_button(ui: &mut Ui, app: &App, a: Action, with_label: bool) -> Button
     let mut out = ButtonOut { clicked: enabled && resp.clicked(), hovered: resp.hovered(), toggle_pin: false };
     let pinned = app.settings.pinned.iter().any(|p| p == a.id());
     resp.context_menu(|ui| {
-        if ui.button(if pinned { "Remove from quick bar" } else { "Pin to quick bar" }).clicked() {
+        if ui.button(if pinned { tr("Remove from quick bar") } else { tr("Pin to quick bar") }).clicked() {
             out.toggle_pin = true;
             ui.close();
         }
     });
-    let _ = resp.on_hover_text(format!("{}\n(drag to the top bar to pin it)", app.tooltip(a)));
+    let _ = resp.on_hover_text(tf!("{0}\n(drag to the top bar to pin it)", 0 = app.tooltip(a)));
     out
 }
 
@@ -210,7 +211,7 @@ fn quick_bar(ui: &mut Ui, app: &mut App, row_y: f32, left_end: f32, right_start:
         ui.painter().rect_stroke(bar, 8.0, Stroke::new(1.0, ACCENT), StrokeKind::Inside);
     }
     if pinned.is_empty() {
-        ui.painter().text(bar.center(), Align2::CENTER_CENTER, "drag tools here", FontId::proportional(11.0), c.weak);
+        ui.painter().text(bar.center(), Align2::CENTER_CENTER, tr("drag tools here"), FontId::proportional(11.0), c.weak);
     }
     let x0 = bar.center().x - (slots as f32 * slot) / 2.0;
     for (i, a) in pinned.iter().take(shown).enumerate() {
@@ -229,7 +230,7 @@ fn quick_bar(ui: &mut Ui, app: &mut App, row_y: f32, left_end: f32, right_start:
             app.hover_action = Some(*a);
         }
         resp.context_menu(|ui| {
-            if ui.button("Remove from quick bar").clicked() {
+            if ui.button(tr("Remove from quick bar")).clicked() {
                 toggle_pin(app, *a);
                 ui.close();
             }
@@ -328,7 +329,7 @@ pub fn ribbon(ui: &mut Ui, app: &mut App) -> Vec<Action> {
         let row_y = r.center().y;
         ui.add_space(4.0);
         if !narrow {
-            ui.label(egui::RichText::new("BurnCraft").strong().size(15.0));
+            ui.label(egui::RichText::new(tr("BurnCraft")).strong().size(15.0));
             ui.add_space(10.0);
         }
         let mut tabs_rect = Rect::NOTHING;
@@ -365,10 +366,10 @@ pub fn ribbon(ui: &mut Ui, app: &mut App) -> Vec<Action> {
             }
             app.ui_rects.insert("ribbon_icons", icons_rect);
             if narrow {
-                if ui.selectable_label(app.show_right, "Panels").clicked() {
+                if ui.selectable_label(app.show_right, tr("Panels")).clicked() {
                     app.show_right = !app.show_right;
                 }
-                if ui.selectable_label(app.show_left, "Shapes").clicked() {
+                if ui.selectable_label(app.show_left, tr("Shapes")).clicked() {
                     app.show_left = !app.show_left;
                 }
             }
@@ -494,7 +495,7 @@ pub fn ribbon(ui: &mut Ui, app: &mut App) -> Vec<Action> {
                     });
                     if labels {
                         let (r, _) = ui.allocate_exact_size(vec2(ui.min_rect().width(), 14.0), Sense::hover());
-                        ui.painter().text(r.center(), Align2::CENTER_CENTER, name, FontId::proportional(10.5), c.weak);
+                        ui.painter().text(r.center(), Align2::CENTER_CENTER, tr(name), FontId::proportional(10.5), c.weak);
                     }
                 });
                 measured.push(ui.cursor().left() - start);
@@ -503,9 +504,9 @@ pub fn ribbon(ui: &mut Ui, app: &mut App) -> Vec<Action> {
             if folded {
                 // the groups that didn't fit, in a menu
                 ui.add_space(8.0);
-                ui.menu_button(egui::RichText::new("More »").strong(), |ui| {
+                ui.menu_button(egui::RichText::new(tr("More »")).strong(), |ui| {
                     for (name, acts) in gs.iter().skip(shown) {
-                        ui.label(egui::RichText::new(*name).size(11.0).color(c.weak));
+                        ui.label(egui::RichText::new(tr(name)).size(11.0).color(c.weak));
                         for a in acts {
                             let o = row_button(ui, app, *a, true);
                             if o.clicked {
@@ -522,7 +523,7 @@ pub fn ribbon(ui: &mut Ui, app: &mut App) -> Vec<Action> {
                     }
                 })
                 .response
-                .on_hover_text("More commands that don't fit at this window size");
+                .on_hover_text(tr("More commands that don't fit at this window size"));
             } else if app.ribbon_tab == RibbonTab::Image {
                 if let Some(i) = app.selected_bitmap() {
                     let start = ui.cursor().left();
@@ -572,24 +573,24 @@ pub fn tool_options(ui: &mut Ui, app: &mut App) {
 
         match tool {
             Tool::Rect => {
-                ui.label("Corner radius");
+                ui.label(tr("Corner radius"));
                 ui.add(mm(u, &mut o.rect_radius, 500.0));
-                ui.label(egui::RichText::new("Shift = square · Ctrl = from center").color(c.weak).size(11.0));
+                ui.label(egui::RichText::new(tr("Shift = square · Ctrl = from center")).color(c.weak).size(11.0));
             }
             Tool::Polygon => {
-                ui.label("Sides");
+                ui.label(tr("Sides"));
                 ui.add(crate::settings::num(&mut o.poly_sides).range(3..=crate::sketch::POLYGON_MAX_SIDES));
-                ui.label("Corner radius");
+                ui.label(tr("Corner radius"));
                 ui.add(mm(u, &mut o.poly_radius, 500.0));
             }
             Tool::Star => {
-                ui.label("Points");
+                ui.label(tr("Points"));
                 ui.add(crate::settings::num(&mut o.star_points).range(3..=crate::sketch::STAR_MAX_POINTS));
-                ui.label("Ratio");
+                ui.label(tr("Ratio"));
                 ui.add(crate::settings::num(&mut o.star_ratio).range(0.05..=1.0).speed(0.05).max_decimals(2));
-                ui.label("Bulge");
+                ui.label(tr("Bulge"));
                 ui.add(crate::settings::num(&mut o.star_bulge).range(0.0..=1.0).speed(0.05).max_decimals(2));
-                ui.label("Corner radius");
+                ui.label(tr("Corner radius"));
                 ui.add(mm(u, &mut o.star_radius, 200.0));
             }
             Tool::Arc => {
@@ -597,12 +598,12 @@ pub fn tool_options(ui: &mut Ui, app: &mut App) {
                     ui.selectable_value(&mut o.arc_mode, m, m.label());
                 }
                 if o.arc_mode == ArcMode::Center {
-                    ui.checkbox(&mut o.arc_ccw, "Counter-clockwise");
+                    ui.checkbox(&mut o.arc_ccw, tr("Counter-clockwise"));
                 }
                 let hint = match o.arc_mode {
-                    ArcMode::ThreePoint => "Click start, end, then a point the arc passes through",
-                    ArcMode::Center => "Click center, start, then end",
-                    ArcMode::Tangent => "Click the end of a line to continue it smoothly, then the arc end",
+                    ArcMode::ThreePoint => tr("Click start, end, then a point the arc passes through"),
+                    ArcMode::Center => tr("Click center, start, then end"),
+                    ArcMode::Tangent => tr("Click the end of a line to continue it smoothly, then the arc end"),
                 };
                 ui.label(egui::RichText::new(hint).color(c.weak).size(11.0));
             }
@@ -615,29 +616,29 @@ pub fn tool_options(ui: &mut Ui, app: &mut App) {
                 use crate::sketch::FilletKind::*;
                 match o.fillet.kind {
                     Round => {
-                        ui.label("Radius");
+                        ui.label(tr("Radius"));
                         ui.add(mm(u, &mut o.fillet.d1, 500.0));
                     }
                     Conic => {
-                        ui.label("Size");
+                        ui.label(tr("Size"));
                         ui.add(mm(u, &mut o.fillet.d1, 500.0));
-                        ui.label("Shape (ρ)");
+                        ui.label(tr("Shape (ρ)"));
                         ui.add(egui::Slider::new(&mut o.fillet.rho, 0.05..=0.95));
                     }
                     ChamferEqual => {
-                        ui.label("Distance");
+                        ui.label(tr("Distance"));
                         ui.add(mm(u, &mut o.fillet.d1, 500.0));
                     }
                     ChamferTwo => {
-                        ui.label("Distance 1");
+                        ui.label(tr("Distance 1"));
                         ui.add(mm(u, &mut o.fillet.d1, 500.0));
-                        ui.label("Distance 2");
+                        ui.label(tr("Distance 2"));
                         ui.add(mm(u, &mut o.fillet.d2, 500.0));
                     }
                     ChamferAngle => {
-                        ui.label("Distance");
+                        ui.label(tr("Distance"));
                         ui.add(mm(u, &mut o.fillet.d1, 500.0));
-                        ui.label("Angle");
+                        ui.label(tr("Angle"));
                         ui.add(crate::settings::num(&mut o.fillet.angle_deg).range(1.0..=89.0).suffix("°"));
                     }
                 }
@@ -649,21 +650,21 @@ pub fn tool_options(ui: &mut Ui, app: &mut App) {
                 ui.separator();
                 // the actions first, so they're always in reach
                 let has_sel = app.image_sel.is_some();
-                if ui.add_enabled(has_sel, egui::Button::new(egui::RichText::new("Selection to Outline").strong())).clicked() {
+                if ui.add_enabled(has_sel, egui::Button::new(egui::RichText::new(tr("Selection to Outline")).strong())).clicked() {
                     ui.ctx().data_mut(|d| d.insert_temp(Id::unique("run_action"), Action::SelectionToPath));
                 }
-                if ui.add_enabled(has_sel, egui::Button::new("Clear")).clicked() {
+                if ui.add_enabled(has_sel, egui::Button::new(tr("Clear"))).clicked() {
                     app.image_sel = None;
                 }
                 ui.separator();
                 let o = &mut app.opts;
                 if tool == Tool::Wand {
                     keep_together(ui, 280.0);
-                    ui.label("Tolerance");
+                    ui.label(tr("Tolerance"));
                     ui.add(egui::Slider::new(&mut o.wand_tol, 0..=255));
-                    ui.checkbox(&mut o.wand_contiguous, "Contiguous");
+                    ui.checkbox(&mut o.wand_contiguous, tr("Contiguous"));
                 } else {
-                    ui.checkbox(&mut o.lasso_magnetic, "Magnetic (snap to edges)");
+                    ui.checkbox(&mut o.lasso_magnetic, tr("Magnetic (snap to edges)"));
                 }
                 ui.separator();
                 // edge clean-up, applied live to the selection you see and to Selection to Outline
@@ -671,21 +672,21 @@ pub fn tool_options(ui: &mut Ui, app: &mut App) {
                 ui.spacing_mut().slider_width = 70.0;
                 let r = &mut o.wand_refine;
                 keep_together(ui, 215.0);
-                ui.label("Smooth").on_hover_text("Round off ragged, noisy edges (blur radius in pixels)");
+                ui.label(tr("Smooth")).on_hover_text(tr("Round off ragged, noisy edges (blur radius in pixels)"));
                 ui.add(egui::Slider::new(&mut r.smooth, 0.0..=12.0).step_by(1.0).max_decimals(0));
                 keep_together(ui, 215.0);
-                ui.label("Grow").on_hover_text("Grow (+) or shrink (−) the selection, in pixels");
+                ui.label(tr("Grow")).on_hover_text(tr("Grow (+) or shrink (−) the selection, in pixels"));
                 ui.add(egui::Slider::new(&mut r.grow, -20..=20));
                 keep_together(ui, 215.0);
-                ui.label("Specks").on_hover_text("Ignore islands and fill holes smaller than this many pixels across");
+                ui.label(tr("Specks")).on_hover_text(tr("Ignore islands and fill holes smaller than this many pixels across"));
                 ui.add(egui::Slider::new(&mut r.speckle, 0.0..=40.0).step_by(1.0).max_decimals(0));
                 keep_together(ui, 215.0);
-                ui.label("Curves").on_hover_text("Smooth the outline into curves (0 = pixel steps)");
+                ui.label(tr("Curves")).on_hover_text(tr("Smooth the outline into curves (0 = pixel steps)"));
                 ui.add(egui::Slider::new(&mut r.curves, 0.0..=4.0).step_by(1.0).max_decimals(0));
-                if ui.small_button("Reset").on_hover_text("Back to the default clean-up").clicked() {
+                if ui.small_button(tr("Reset")).on_hover_text(tr("Back to the default clean-up")).clicked() {
                     *r = Default::default();
                 }
-                if ui.small_button("Raw").on_hover_text("Exactly the selected pixels, no clean-up").clicked() {
+                if ui.small_button(tr("Raw")).on_hover_text(tr("Exactly the selected pixels, no clean-up")).clicked() {
                     *r = crate::wand::Refine::RAW;
                 }
                 if o.wand_refine != before {
@@ -701,14 +702,14 @@ pub fn tool_options(ui: &mut Ui, app: &mut App) {
                         ui.ctx().data_mut(|d| d.insert_temp(Id::unique("run_action"), a));
                     }
                 }
-                ui.label(egui::RichText::new(format!("{} selected · Shift-click adds · Alt-drag lasso · scroll over a point to grow", app.canvas.nodes.len())).color(c.weak).size(11.0));
+                ui.label(egui::RichText::new(tf!("{0} selected · Shift-click adds · Alt-drag lasso · scroll over a point to grow", 0 = app.canvas.nodes.len())).color(c.weak).size(11.0));
             }
             Tool::Line | Tool::Pen => {
                 let on = app.current_layer == crate::model::CONSTRUCTION_LAYER;
-                if ui.selectable_label(on, "Construction").on_hover_text("Draw construction lines: used for sketching, snaps, relations and mirror lines, never burned (Q)").clicked() {
+                if ui.selectable_label(on, tr("Construction")).on_hover_text(tr("Draw construction lines: used for sketching, snaps, relations and mirror lines, never burned (Q)")).clicked() {
                     app.toggle_construction();
                 }
-                ui.label(egui::RichText::new("Shift locks horizontal / 45° / vertical · smart-guide snaps become relations · Enter or double-click finishes").color(c.weak).size(11.0));
+                ui.label(egui::RichText::new(tr("Shift locks horizontal / 45° / vertical · smart-guide snaps become relations · Enter or double-click finishes")).color(c.weak).size(11.0));
             }
             Tool::Relate => {
                 let picks = app.canvas.rel_picks.clone();
@@ -721,23 +722,23 @@ pub fn tool_options(ui: &mut Ui, app: &mut App) {
                         crate::relations::Ent::Circle { .. } => "circle",
                     })
                     .collect();
-                ui.label(if names.is_empty() { "Pick one or two items".to_string() } else { format!("Picked: {}", names.join(" + ")) });
+                ui.label(if names.is_empty() { tr("Pick one or two items").to_string() } else { tf!("Picked: {0}", 0 = names.join(" + ")) });
                 let kinds = crate::relations::applicable(&picks);
                 for k in crate::relations::RelKind::ALL.into_iter().filter(|k| !k.is_dimension()) {
                     if ui.add_enabled(kinds.contains(&k), egui::Button::new(format!("{} {}", k.glyph(), k.label()))).clicked() {
                         app.add_relation(k);
                     }
                 }
-                if !picks.is_empty() && ui.button("Clear").clicked() {
+                if !picks.is_empty() && ui.button(tr("Clear")).clicked() {
                     app.canvas.rel_picks.clear();
                 }
-                ui.label(egui::RichText::new(format!("{} relation(s) in this project", app.doc.relations.len())).color(c.weak).size(11.0));
+                ui.label(egui::RichText::new(tf!("{0} relation(s) in this project", 0 = app.doc.relations.len())).color(c.weak).size(11.0));
             }
             Tool::MirrorLine => {
-                ui.label(egui::RichText::new(if app.sel.is_empty() { "Select the shapes to mirror first (Select tool), then come back and click the mirror line" } else { "Click a straight edge or construction line to make mirrored copies (or, like LightBurn, select the shapes and then the line last before pressing Mirror Line)" }).color(c.weak).size(11.0));
+                ui.label(egui::RichText::new(if app.sel.is_empty() { tr("Select the shapes to mirror first (Select tool), then come back and click the mirror line") } else { tr("Click a straight edge or construction line to make mirrored copies (or, like LightBurn, select the shapes and then the line last before pressing Mirror Line)") }).color(c.weak).size(11.0));
             }
             Tool::Trim => {
-                ui.label(egui::RichText::new("The red piece is what will be removed").color(c.weak).size(11.0));
+                ui.label(egui::RichText::new(tr("The red piece is what will be removed")).color(c.weak).size(11.0));
             }
             Tool::Warp => {
                 use crate::warp::WarpKind;
@@ -749,14 +750,14 @@ pub fn tool_options(ui: &mut Ui, app: &mut App) {
                 }
                 if w.kind.uses_amount() {
                     keep_together(ui, 200.0);
-                    ui.label("Amount");
+                    ui.label(tr("Amount"));
                     ui.add(egui::Slider::new(&mut w.amount, -1.0..=1.0).show_value(true));
                 }
-                if ui.button("Reset").clicked() {
+                if ui.button(tr("Reset")).clicked() {
                     *w = crate::warp::Warp { kind: w.kind, ..Default::default() };
                 }
-                let apply = ui.button(egui::RichText::new("Apply").strong()).clicked();
-                ui.label(egui::RichText::new(if matches!(w.kind, WarpKind::Perspective | WarpKind::Mesh) { "Drag the handles" } else { "Drag the handle or the slider" }).color(c.weak).size(11.0));
+                let apply = ui.button(egui::RichText::new(tr("Apply")).strong()).clicked();
+                ui.label(egui::RichText::new(if matches!(w.kind, WarpKind::Perspective | WarpKind::Mesh) { tr("Drag the handles") } else { tr("Drag the handle or the slider") }).color(c.weak).size(11.0));
                 if apply {
                     let now = ui.input(|i| i.time);
                     let sel = app.sel.clone();
@@ -766,11 +767,11 @@ pub fn tool_options(ui: &mut Ui, app: &mut App) {
                     app.touch();
                     app.set_tool(Tool::Select);
                     if n == 1 && texts == 0 && crate::warp::editable_text(&app.doc, &sel).is_some() {
-                        app.toast("Text warped. It's still text: change the words or font in Properties, or remove the warp there.", now);
+                        app.toast(tr("Text warped. It's still text: change the words or font in Properties, or remove the warp there."), now);
                     } else if texts > 0 {
-                        app.toast(format!("Warped {n} shape(s). {texts} text(s) became outlines: the words can't be edited any more (Undo brings them back). Warp one text on its own to keep it editable."), now);
+                        app.toast(tf!("Warped {n} shape(s). {texts} text(s) became outlines: the words can't be edited any more (Undo brings them back). Warp one text on its own to keep it editable.", n = n, texts = texts), now);
                     } else {
-                        app.toast(format!("Warped {n} shape(s)."), now);
+                        app.toast(tf!("Warped {n} shape(s).", n = n), now);
                     }
                 }
             }
@@ -799,15 +800,15 @@ fn image_quick_adjust(ui: &mut Ui, app: &mut App, i: usize) {
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
         ui.horizontal(|ui| {
-            ui.label("Brightness");
+            ui.label(tr("Brightness"));
             changed |= ui.add(egui::Slider::new(&mut adj.brightness, -100.0..=100.0).show_value(false)).changed();
         });
         ui.horizontal(|ui| {
-            ui.label("Contrast   ");
+            ui.label(tr("Contrast   "));
             changed |= ui.add(egui::Slider::new(&mut adj.contrast, -100.0..=100.0).show_value(false)).changed();
         });
         ui.horizontal(|ui| {
-            ui.label("Gamma      ");
+            ui.label(tr("Gamma      "));
             changed |= ui.add(egui::Slider::new(&mut adj.gamma, 0.2..=3.0).show_value(false)).changed();
         });
     });
@@ -893,7 +894,7 @@ fn window_buttons(ui: &mut Ui) {
                 p.line_segment([m + vec2(-5.0, 0.0), m + vec2(5.0, 0.0)], s);
             }
         }
-        let tip = ["Close", if maximized { "Restore" } else { "Maximize" }, "Minimize"][kind];
+        let tip = [tr("Close"), if maximized { tr("Restore") } else { tr("Maximize") }, tr("Minimize")][kind];
         if resp.on_hover_text(tip).clicked() {
             let cmd = match kind {
                 0 => egui::ViewportCommand::Close,

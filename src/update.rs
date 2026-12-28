@@ -3,6 +3,7 @@
 //! processor (x86_64, arm64, riscv64). Nothing is installed by itself: the downloaded file is handed to the
 //! system (software installer, Windows installer, Finder) or shown in its folder.
 
+use crate::lang::{tr, tf};
 use serde_json::Value;
 
 pub const REPO: &str = "amruthwo/BurnCraft";
@@ -26,17 +27,17 @@ pub enum InstallKind {
 impl InstallKind {
     pub fn label(self) -> &'static str {
         match self {
-            InstallKind::Rpm => ".rpm package",
-            InstallKind::Deb => ".deb package",
-            InstallKind::Flatpak => "Flatpak",
-            InstallKind::AppImage => "AppImage",
-            InstallKind::LinuxTarball => "portable Linux .tar.gz",
-            InstallKind::WindowsSetup => "Windows setup (.exe)",
-            InstallKind::WindowsMsi => "Windows installer (.msi)",
-            InstallKind::WindowsPortable => "portable Windows .zip",
-            InstallKind::MacApp => "macOS app",
-            InstallKind::FreeBsdTarball => "portable FreeBSD .tar.gz",
-            InstallKind::Browser => "browser version",
+            InstallKind::Rpm => tr(".rpm package"),
+            InstallKind::Deb => tr(".deb package"),
+            InstallKind::Flatpak => tr("Flatpak"),
+            InstallKind::AppImage => tr("AppImage"),
+            InstallKind::LinuxTarball => tr("portable Linux .tar.gz"),
+            InstallKind::WindowsSetup => tr("Windows setup (.exe)"),
+            InstallKind::WindowsMsi => tr("Windows installer (.msi)"),
+            InstallKind::WindowsPortable => tr("portable Windows .zip"),
+            InstallKind::MacApp => tr("macOS app"),
+            InstallKind::FreeBsdTarball => tr("portable FreeBSD .tar.gz"),
+            InstallKind::Browser => tr("browser version"),
         }
     }
     /// Downloads that come in a package the system installs (as opposed to unpacking yourself).
@@ -155,7 +156,7 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
 }
 
 pub fn parse_release(v: &Value) -> Result<Release, String> {
-    let tag = v.get("tag_name").and_then(|t| t.as_str()).ok_or("GitHub's answer had no version")?.to_string();
+    let tag = v.get("tag_name").and_then(|t| t.as_str()).ok_or(tr("GitHub's answer had no version"))?.to_string();
     let assets = v
         .get("assets")
         .and_then(|a| a.as_array())
@@ -210,7 +211,7 @@ pub fn pick_asset<'a>(rel: &'a Release, kind: InstallKind, arch: &str) -> Option
 pub fn safe_file_name(name: &str) -> Result<String, String> {
     let last = name.rsplit(['/', '\\']).next().unwrap_or("").trim();
     if last.is_empty() || last == "." || last == ".." || last.contains(':') || last.chars().any(|c| c.is_control()) {
-        return Err(format!("the release file name \u{201c}{}\u{201d} isn't a plain file name", name.escape_debug()));
+        return Err(tf!("the release file name \u{201c}{0}\u{201d} isn't a plain file name", 0 = name.escape_debug()));
     }
     Ok(last.to_string())
 }
@@ -249,8 +250,8 @@ pub mod net {
                     .header("User-Agent", format!("BurnCraft/{CURRENT}"))
                     .header("Accept", "application/vnd.github+json")
                     .call()
-                    .map_err(|e| format!("couldn't reach GitHub ({e})"))?;
-                let v: Value = resp.body_mut().read_json().map_err(|e| format!("unexpected answer from GitHub ({e})"))?;
+                    .map_err(|e| tf!("couldn't reach GitHub ({e})", e = e))?;
+                let v: Value = resp.body_mut().read_json().map_err(|e| tf!("unexpected answer from GitHub ({e})", e = e))?;
                 parse_release(&v)
             })();
             let s = match r {
@@ -285,18 +286,18 @@ pub mod net {
             let dest = dir.join(&name);
             let part = dir.join(format!("{name}.part"));
             let r = (|| {
-                let resp = agent().get(&asset.url).header("User-Agent", format!("BurnCraft/{CURRENT}")).call().map_err(|e| format!("download failed ({e})"))?;
+                let resp = agent().get(&asset.url).header("User-Agent", format!("BurnCraft/{CURRENT}")).call().map_err(|e| tf!("download failed ({e})", e = e))?;
                 let mut reader = resp.into_body().into_reader();
-                let mut file = std::fs::File::create(&part).map_err(|e| format!("can't write {} ({e})", part.display()))?;
+                let mut file = std::fs::File::create(&part).map_err(|e| tf!("can't write {0} ({e})", 0 = part.display(), e = e))?;
                 let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
                 let mut buf = vec![0u8; 64 * 1024];
                 let mut done = 0u64;
                 loop {
-                    let n = reader.read(&mut buf).map_err(|e| format!("download interrupted ({e})"))?;
+                    let n = reader.read(&mut buf).map_err(|e| tf!("download interrupted ({e})", e = e))?;
                     if n == 0 {
                         break;
                     }
-                    file.write_all(&buf[..n]).map_err(|e| format!("can't write the file ({e})"))?;
+                    file.write_all(&buf[..n]).map_err(|e| tf!("can't write the file ({e})", e = e))?;
                     sha2::Digest::update(&mut hasher, &buf[..n]);
                     done += n as u64;
                     if let Ok(mut s) = state.lock() {
@@ -305,15 +306,15 @@ pub mod net {
                 }
                 drop(file);
                 if asset.size > 0 && done != asset.size {
-                    return Err(format!("the download is incomplete ({done} of {} bytes)", asset.size));
+                    return Err(tf!("the download is incomplete ({done} of {0} bytes)", done = done, 0 = asset.size));
                 }
                 if let Some(want) = asset.digest.as_deref().and_then(|d| d.strip_prefix("sha256:")) {
                     let got: String = sha2::Digest::finalize(hasher).iter().map(|b| format!("{b:02x}")).collect();
                     if !got.eq_ignore_ascii_case(want) {
-                        return Err("the download doesn't match GitHub's checksum; it was deleted".into());
+                        return Err(tr("the download doesn't match GitHub's checksum; it was deleted").into());
                     }
                 }
-                std::fs::rename(&part, &dest).map_err(|e| format!("can't save the file ({e})"))?;
+                std::fs::rename(&part, &dest).map_err(|e| tf!("can't save the file ({e})", e = e))?;
                 Ok(dest.clone())
             })();
             let s = match r {

@@ -1,5 +1,6 @@
 //! Floating windows: shortcuts editor, settings, trace, MCP outline, command search, notes, array, offset.
 
+use crate::lang::{tr, tf};
 use crate::actions::Action;
 use crate::app::{App, McpState};
 use crate::geom::*;
@@ -39,25 +40,25 @@ fn untested(ctx: &Context, app: &mut App, run: &mut Vec<Action>) {
     let Some(a) = app.confirm_untested else { return };
     let c = app.settings.device.controller;
     let (mut open, mut go, mut cancel) = (true, false, false);
-    egui::Window::new("Not yet tested on a real laser").open(&mut open).collapsible(false).resizable(false).max_width(fit_w(ctx)).default_width(430.0).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
-        ui.label(format!("BurnCraft's support for {} hasn't been tried on a real machine yet. It may burn in the wrong place, at the wrong power, or not stop when asked.", c.label().replace(" (experimental)", "")));
+    egui::Window::new(tr("Not yet tested on a real laser")).open(&mut open).collapsible(false).resizable(false).max_width(fit_w(ctx)).default_width(430.0).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
+        ui.label(tf!("BurnCraft's support for {0} hasn't been tried on a real machine yet. It may burn in the wrong place, at the wrong power, or not stop when asked.", 0 = c.label().replace(" (experimental)", "")));
         ui.add_space(6.0);
         if c == crate::gcode::Controller::BambuR1 {
-            ui.label("• Check the job in Bambu Suite before you send it.");
+            ui.label(tr("• Check the job in Bambu Suite before you send it."));
         } else {
-            ui.label("• Frame first, with the laser off.");
+            ui.label(tr("• Frame first, with the laser off."));
         }
-        ui.label("• Start at low power on scrap.");
-        ui.label("• Stay with the laser, next to its own emergency stop or power switch.");
+        ui.label(tr("• Start at low power on scrap."));
+        ui.label(tr("• Stay with the laser, next to its own emergency stop or power switch."));
         ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
-            ui.label("Did it work, or not? Both help:");
-            ui.hyperlink_to("tell us on GitHub", TEST_REPORT_URL);
+            ui.label(tr("Did it work, or not? Both help:"));
+            ui.hyperlink_to(tr("tell us on GitHub"), TEST_REPORT_URL);
         });
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            cancel = ui.button("Cancel").clicked();
-            go = ui.button("I understand, continue").clicked();
+            cancel = ui.button(tr("Cancel")).clicked();
+            go = ui.button(tr("I understand, continue")).clicked();
         });
     });
     if go {
@@ -83,7 +84,7 @@ fn export(ctx: &Context, app: &mut App) {
     let mut open = true;
     let mut go = false;
     let has_sel = !app.sel.is_empty();
-    egui::Window::new("Export").open(&mut open).collapsible(false).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(420.0).show(ctx, |ui| {
+    egui::Window::new(tr("Export")).open(&mut open).collapsible(false).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(420.0).show(ctx, |ui| {
         let o = &mut app.export_opts;
         if !has_sel {
             o.selection = false;
@@ -97,38 +98,38 @@ fn export(ctx: &Context, app: &mut App) {
         ui.add_space(6.0);
         if o.format != Format::Gcode {
             egui::Grid::new("export").num_columns(2).spacing(vec2(12.0, 8.0)).show(ui, |ui| {
-                ui.label("Export");
+                ui.label(tr("Export"));
                 ui.horizontal(|ui| {
-                    ui.selectable_value(&mut o.selection, false, "The whole design");
-                    ui.add_enabled_ui(has_sel, |ui| ui.selectable_value(&mut o.selection, true, "Only the selection")).response.on_disabled_hover_text("Select some shapes first");
+                    ui.selectable_value(&mut o.selection, false, tr("The whole design"));
+                    ui.add_enabled_ui(has_sel, |ui| ui.selectable_value(&mut o.selection, true, tr("Only the selection"))).response.on_disabled_hover_text(tr("Select some shapes first"));
                 });
                 ui.end_row();
                 ui.label("");
-                ui.checkbox(&mut o.everything, "Include layers that don't burn, and construction lines");
+                ui.checkbox(&mut o.everything, tr("Include layers that don't burn, and construction lines"));
                 ui.end_row();
                 if o.format != Format::Dxf {
-                    ui.label("Page");
+                    ui.label(tr("Page"));
                     ui.horizontal(|ui| {
-                        ui.selectable_value(&mut o.fit, false, "Work area").on_hover_text("The page is the laser's work area: shapes keep their place on it");
-                        ui.selectable_value(&mut o.fit, true, "Fit the design").on_hover_text("The page is just big enough for the shapes");
+                        ui.selectable_value(&mut o.fit, false, tr("Work area")).on_hover_text(tr("The page is the laser's work area: shapes keep their place on it"));
+                        ui.selectable_value(&mut o.fit, true, tr("Fit the design")).on_hover_text(tr("The page is just big enough for the shapes"));
                     });
                     ui.end_row();
                 }
                 if o.format == Format::Png {
-                    ui.label("Resolution");
+                    ui.label(tr("Resolution"));
                     ui.add(crate::settings::num(&mut o.dpi).range(25.0..=1200.0).speed(5.0).suffix(" DPI"));
                     ui.end_row();
-                    ui.label("Background");
+                    ui.label(tr("Background"));
                     ui.horizontal(|ui| {
-                        ui.selectable_value(&mut o.white, true, "White");
-                        ui.selectable_value(&mut o.white, false, "See-through");
+                        ui.selectable_value(&mut o.white, true, tr("White"));
+                        ui.selectable_value(&mut o.white, false, tr("See-through"));
                     });
                     ui.end_row();
                 }
             });
         }
         ui.add_space(6.0);
-        go = ui.add(egui::Button::new(RichText::new(format!("Export {}…", o.format.label())).strong()).fill(ACCENT.gamma_multiply(0.8))).clicked();
+        go = ui.add(egui::Button::new(RichText::new(tf!("Export {0}…", 0 = o.format.label())).strong()).fill(ACCENT.gamma_multiply(0.8))).clicked();
     });
     if go {
         app.export_now(ctx, now);
@@ -145,14 +146,14 @@ fn pdf_page(ctx: &Context, app: &mut App) {
     let mut open = true;
     let mut go = false;
     let file = std::path::Path::new(name.as_str()).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    egui::Window::new("Import PDF").open(&mut open).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
-        ui.label(format!("\u{201c}{file}\u{201d} has {pages} pages. Which one?"));
+    egui::Window::new(tr("Import PDF")).open(&mut open).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
+        ui.label(tf!("\u{201c}{file}\u{201d} has {pages} pages. Which one?", file = file, pages = pages));
         ui.horizontal(|ui| {
-            ui.label("Page");
+            ui.label(tr("Page"));
             ui.add(crate::settings::num(chosen).range(1..=*pages));
-            ui.label(format!("of {pages}"));
+            ui.label(tf!("of {pages}", pages = pages));
         });
-        go = ui.button(RichText::new("Import").strong()).clicked();
+        go = ui.button(RichText::new(tr("Import")).strong()).clicked();
     });
     if go {
         if let Some((_, bytes, _, page)) = app.pdf_pending.take() {
@@ -176,21 +177,21 @@ fn recover(ctx: &Context, app: &mut App) {
     let mut open = true;
     let mut act: Option<(usize, bool)> = None; // (which, recover?)
     let mut all: Option<bool> = None;
-    egui::Window::new("Recover unsaved work").open(&mut open).collapsible(false).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(480.0).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
-        ui.label("BurnCraft didn't close normally last time. These projects had unsaved changes:");
+    egui::Window::new(tr("Recover unsaved work")).open(&mut open).collapsible(false).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(480.0).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
+        ui.label(tr("BurnCraft didn't close normally last time. These projects had unsaved changes:"));
         ui.add_space(6.0);
         egui::Grid::new("recover").num_columns(3).spacing(vec2(12.0, 8.0)).striped(true).show(ui, |ui| {
             for (k, f) in app.autosave.found.iter().enumerate() {
                 ui.vertical(|ui| {
                     ui.set_min_width(280.0);
                     ui.label(RichText::new(&f.name).strong());
-                    let from = f.path.as_deref().unwrap_or("never saved");
+                    let from = f.path.as_deref().unwrap_or(tr("never saved"));
                     ui.label(RichText::new(format!("{} · {from}", crate::autosave::ago(f.time))).size(11.0).weak());
                 });
-                if ui.button("Recover").on_hover_text("Open it in a new tab; save it to keep it").clicked() {
+                if ui.button(tr("Recover")).on_hover_text(tr("Open it in a new tab; save it to keep it")).clicked() {
                     act = Some((k, true));
                 }
-                if ui.button("Discard").on_hover_text("Throw this copy away").clicked() {
+                if ui.button(tr("Discard")).on_hover_text(tr("Throw this copy away")).clicked() {
                     act = Some((k, false));
                 }
                 ui.end_row();
@@ -198,14 +199,14 @@ fn recover(ctx: &Context, app: &mut App) {
         });
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            if ui.button("Recover all").clicked() {
+            if ui.button(tr("Recover all")).clicked() {
                 all = Some(true);
             }
-            if ui.button("Discard all").clicked() {
+            if ui.button(tr("Discard all")).clicked() {
                 all = Some(false);
             }
         });
-        ui.label(RichText::new("Recovered projects open as new, unsaved tabs: your own files haven't been changed.").size(11.0).weak());
+        ui.label(RichText::new(tr("Recovered projects open as new, unsaved tabs: your own files haven't been changed.")).size(11.0).weak());
     });
     let mut todo: Vec<(crate::autosave::Found, bool)> = Vec::new();
     if let Some((k, rec)) = act {
@@ -234,9 +235,9 @@ fn shortcuts(ctx: &Context, app: &mut App) {
         return;
     }
     let mut open = true;
-    egui::Window::new("Keyboard shortcuts").open(&mut open).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_size(vec2(620.0, 560.0)).resizable(true).show(ctx, |ui| {
+    egui::Window::new(tr("Keyboard shortcuts")).open(&mut open).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_size(vec2(620.0, 560.0)).resizable(true).show(ctx, |ui| {
         ui.horizontal(|ui| {
-            ui.label("Starting point:");
+            ui.label(tr("Starting point:"));
             for p in [Preset::Cad, Preset::LightBurn] {
                 if ui.selectable_label(app.settings.keymap.preset == p, p.label()).clicked() {
                     app.settings.keymap.preset = p;
@@ -246,30 +247,30 @@ fn shortcuts(ctx: &Context, app: &mut App) {
             }
         });
         ui.horizontal(|ui| {
-            ui.label("Find:");
-            ui.add(egui::TextEdit::singleline(&mut app.shortcut_filter).hint_text("command or key").desired_width(200.0));
-            if ui.button("Reset all").clicked() {
+            ui.label(tr("Find:"));
+            ui.add(egui::TextEdit::singleline(&mut app.shortcut_filter).hint_text(tr("command or key")).desired_width(200.0));
+            if ui.button(tr("Reset all")).clicked() {
                 app.settings.keymap.overrides.clear();
                 let _ = app.settings.save();
             }
             let now = ui.input(|i| i.time);
-            if ui.button("Export…").clicked() {
+            if ui.button(tr("Export…")).clicked() {
                 // a save dialog on desktop, a download in the browser
                 let json = serde_json::to_string_pretty(&app.settings.keymap.to_json()).unwrap();
-                match app.save_file("Shortcuts", &["json"], "burncraft-shortcuts.json", json.as_bytes()) {
-                    Ok(_) => app.toast("Shortcuts exported", now),
-                    Err(Some(e)) => app.error(format!("Could not export shortcuts: {e}"), now),
+                match app.save_file(tr("Shortcuts"), &["json"], "burncraft-shortcuts.json", json.as_bytes()) {
+                    Ok(_) => app.toast(tr("Shortcuts exported"), now),
+                    Err(Some(e)) => app.error(tf!("Could not export shortcuts: {e}", e = e), now),
                     Err(None) => {}
                 }
             }
-            if ui.button("Import…").clicked() {
-                app.pick_file(crate::app::Pick::Shortcuts, "Shortcuts", &["json"], now);
+            if ui.button(tr("Import…")).clicked() {
+                app.pick_file(crate::app::Pick::Shortcuts, tr("Shortcuts"), &["json"], now);
             }
         });
         if let Some(a) = app.capture_for {
-            ui.label(RichText::new(format!("Press the new keys for “{}”… (Esc cancels)", a.label())).color(ACCENT).strong());
+            ui.label(RichText::new(tf!("Press the new keys for “{0}”… (Esc cancels)", 0 = a.label())).color(ACCENT).strong());
         } else {
-            ui.label(RichText::new("Click a shortcut to change it. Single letters work while the canvas has focus, just like CAD apps.").size(11.5));
+            ui.label(RichText::new(tr("Click a shortcut to change it. Single letters work while the canvas has focus, just like CAD apps.")).size(11.5));
         }
         ui.separator();
         let filter = app.shortcut_filter.to_lowercase();
@@ -293,16 +294,16 @@ fn shortcuts(ctx: &Context, app: &mut App) {
                         ui.label(a.label());
                     });
                     let capturing = app.capture_for == Some(a);
-                    let txt = if capturing { "press keys…".to_string() } else if key_text.is_empty() { "—".to_string() } else { key_text };
+                    let txt = if capturing { tr("press keys…").to_string() } else if key_text.is_empty() { "—".to_string() } else { key_text };
                     if ui.add(egui::Button::new(RichText::new(txt).monospace()).selected(capturing).min_size(vec2(150.0, 22.0))).on_hover_text(a.tip()).clicked() {
                         app.capture_for = Some(a);
                     }
                     ui.horizontal(|ui| {
-                        if ui.small_button("Clear").clicked() {
+                        if ui.small_button(tr("Clear")).clicked() {
                             app.settings.keymap.set(a, Vec::new());
                             let _ = app.settings.save();
                         }
-                        if app.settings.keymap.overrides.contains_key(&a) && ui.small_button("Default").clicked() {
+                        if app.settings.keymap.overrides.contains_key(&a) && ui.small_button(tr("Default")).clicked() {
                             app.settings.keymap.reset(a);
                             let _ = app.settings.save();
                         }
@@ -311,7 +312,7 @@ fn shortcuts(ctx: &Context, app: &mut App) {
                     if conflicts.is_empty() {
                         ui.label("");
                     } else {
-                        ui.label(RichText::new(format!("Also used by: {}", conflicts.iter().map(|(_, o)| o.label()).collect::<Vec<_>>().join(", "))).color(Color32::from_rgb(240, 170, 40)).size(11.0));
+                        ui.label(RichText::new(tf!("Also used by: {0}", 0 = conflicts.iter().map(|(_, o)| o.label()).collect::<Vec<_>>().join(", "))).color(Color32::from_rgb(240, 170, 40)).size(11.0));
                     }
                     ui.end_row();
                 }
@@ -353,90 +354,115 @@ fn settings(ctx: &Context, app: &mut App) {
     let mut replay = false;
     let u = app.settings.units;
     // scrolls when it's taller than the screen (small laptop screens)
-    egui::Window::new("Settings").open(&mut open).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(460.0).default_height(ctx.content_rect().height() - 120.0).vscroll(true).show(ctx, |ui| {
+    egui::Window::new(tr("Settings")).open(&mut open).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(460.0).default_height(ctx.content_rect().height() - 120.0).vscroll(true).show(ctx, |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Getting started").strong());
-            replay = ui.button("Replay Welcome Tour").on_hover_text("Walk through the window again, step by step").clicked();
-            if ui.button("Help…").on_hover_text("How to use BurnCraft (F1)").clicked() {
+            ui.label(RichText::new(tr("Getting started")).strong());
+            replay = ui.button(tr("Replay Welcome Tour")).on_hover_text(tr("Walk through the window again, step by step")).clicked();
+            if ui.button(tr("Help…")).on_hover_text(tr("How to use BurnCraft (F1)")).clicked() {
                 app.win_help = true;
             }
         });
-        save |= ui.checkbox(&mut app.settings.show_welcome, "Show the welcome window at start").on_hover_text("The card in the middle of an empty project, with Open, Import and a sample project").changed();
+        save |= ui.checkbox(&mut app.settings.show_welcome, tr("Show the welcome window at start")).on_hover_text(tr("The card in the middle of an empty project, with Open, Import and a sample project")).changed();
         ui.separator();
         save |= about_ui(ui, app);
         ui.separator();
-        ui.label(RichText::new("Look and feel").strong());
+        ui.label(RichText::new(tr("Look and feel")).strong());
         egui::Grid::new("s1").num_columns(2).spacing(vec2(12.0, 8.0)).show(ui, |ui| {
-            ui.label("Theme");
+            ui.label(tr("Theme"));
             ui.horizontal(|ui| {
-                retheme |= ui.selectable_value(&mut app.settings.theme, Theme::Dark, "Dark").changed();
-                retheme |= ui.selectable_value(&mut app.settings.theme, Theme::Light, "Light").changed();
+                retheme |= ui.selectable_value(&mut app.settings.theme, Theme::Dark, tr("Dark")).changed();
+                retheme |= ui.selectable_value(&mut app.settings.theme, Theme::Light, tr("Light")).changed();
             });
             ui.end_row();
-            ui.label("Size");
+            // in English too, to find the way back
+            let word = tr("Language");
+            ui.label(if word == "Language" { word.to_string() } else { format!("{word} (Language)") });
+            let mut lang = app.settings.language.clone();
+            let name = |code: &str| match code {
+                "" => tr("The computer's language").to_string(),
+                "en" => "English".to_string(),
+                _ => crate::lang::catalogs().iter().find(|c| c.code == code).map(|c| if c.reviewed { c.name.clone() } else { tf!("{name} (draft)", name = c.name) }).unwrap_or_else(|| code.to_string()),
+            };
+            egui::ComboBox::from_id_salt("language").selected_text(name(&lang)).width(260.0).show_ui(ui, |ui| {
+                for code in ["", "en"].into_iter().chain(crate::lang::catalogs().iter().map(|c| c.code)) {
+                    ui.selectable_value(&mut lang, code.to_string(), name(code));
+                }
+            });
+            if lang != app.settings.language {
+                crate::lang::set(&lang);
+                app.settings.language = lang;
+                save = true;
+            }
+            ui.end_row();
+            if crate::lang::is_draft() {
+                ui.label("");
+                ui.label(RichText::new(tr("This translation hasn't been checked by a speaker yet, so safety warnings stay in English. Corrections are welcome on GitHub.")).size(11.0).weak());
+                ui.end_row();
+            }
+            ui.label(tr("Size"));
             ui.horizontal(|ui| {
-                for (v, l) in [(0.9, "Compact"), (1.0, "Normal"), (1.3, "Large"), (1.6, "Touch")] {
+                for (v, l) in [(0.9, tr("Compact")), (1.0, tr("Normal")), (1.3, tr("Large")), (1.6, tr("Touch"))] {
                     retheme |= ui.selectable_value(&mut app.settings.ui_scale, v, l).changed();
                 }
             });
             ui.end_row();
-            ui.label("Ribbon labels");
-            save |= ui.checkbox(&mut app.settings.ribbon_labels, "Show text under icons").changed();
+            ui.label(tr("Ribbon labels"));
+            save |= ui.checkbox(&mut app.settings.ribbon_labels, tr("Show text under icons")).changed();
             ui.end_row();
-            ui.label("Title bar");
-            if ui.checkbox(&mut app.settings.system_title_bar, "Use the system title bar").on_hover_text("Off: the window buttons sit on BurnCraft's tab row, saving space. On: the usual title bar (if the window misbehaves without it).").changed() {
+            ui.label(tr("Title bar"));
+            if ui.checkbox(&mut app.settings.system_title_bar, tr("Use the system title bar")).on_hover_text(tr("Off: the window buttons sit on BurnCraft's tab row, saving space. On: the usual title bar (if the window misbehaves without it).")).changed() {
                 save = true;
                 if !cfg!(target_os = "macos") {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(app.settings.system_title_bar));
                 }
             }
             ui.end_row();
-            ui.label("Ribbon layout");
-            save |= ui.checkbox(&mut app.settings.ribbon_compact, "Compact: two rows of small buttons (CAD-style)").changed();
+            ui.label(tr("Ribbon layout"));
+            save |= ui.checkbox(&mut app.settings.ribbon_compact, tr("Compact: two rows of small buttons (CAD-style)")).changed();
             ui.end_row();
-            ui.label("Units");
+            ui.label(tr("Units"));
             ui.horizontal(|ui| {
                 save |= ui.selectable_value(&mut app.settings.units, Units::Mm, "mm").changed();
-                save |= ui.selectable_value(&mut app.settings.units, Units::Inch, "inch").changed();
+                save |= ui.selectable_value(&mut app.settings.units, Units::Inch, tr("inch")).changed();
             });
             ui.end_row();
-            ui.label("Grid spacing");
+            ui.label(tr("Grid spacing"));
             save |= ui.add(u.len(&mut app.settings.grid_step, 1.0, 100.0, 0.1)).changed();
             ui.end_row();
-            ui.label("Autosave");
+            ui.label(tr("Autosave"));
             ui.horizontal(|ui| {
-                save |= ui.checkbox(&mut app.settings.autosave, "Keep copies of unsaved work").on_hover_text("If BurnCraft or the computer stops unexpectedly, you're offered your unsaved projects back at the next start. Copies are kept in BurnCraft's own data folder (the browser's storage on the web), never next to your files.").changed();
-                save |= ui.add_enabled(app.settings.autosave, crate::settings::num(&mut app.settings.autosave_minutes).range(0.5..=60.0).speed(0.1).prefix("at least every ").suffix(" min")).on_hover_text("A copy is also made a few seconds after you stop editing").changed();
+                save |= ui.checkbox(&mut app.settings.autosave, tr("Keep copies of unsaved work")).on_hover_text(tr("If BurnCraft or the computer stops unexpectedly, you're offered your unsaved projects back at the next start. Copies are kept in BurnCraft's own data folder (the browser's storage on the web), never next to your files.")).changed();
+                save |= ui.add_enabled(app.settings.autosave, crate::settings::num(&mut app.settings.autosave_minutes).range(0.5..=60.0).speed(0.1).prefix(tr("at least every ")).suffix(" min")).on_hover_text(tr("A copy is also made a few seconds after you stop editing")).changed();
             });
             ui.end_row();
         });
         ui.separator();
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Laser").strong());
-            if ui.button("Import LightBurn device (.lbdev)…").on_hover_text("Read the laser's name and work area from a LightBurn device profile (or Bambu's R1 profile, .lbvendor)").clicked() {
+            ui.label(RichText::new(tr("Laser")).strong());
+            if ui.button(tr("Import LightBurn device (.lbdev)…")).on_hover_text(tr("Read the laser's name and work area from a LightBurn device profile (or Bambu's R1 profile, .lbvendor)")).clicked() {
                 let now = ui.input(|i| i.time);
-                app.pick_file(crate::app::Pick::Lbdev, "LightBurn device", &["lbdev", "lbvendor", "lbzip"], now);
+                app.pick_file(crate::app::Pick::Lbdev, tr("LightBurn device"), &["lbdev", "lbvendor", "lbzip"], now);
             }
         });
         let d = &mut app.settings.device;
         egui::Grid::new("s2").num_columns(2).spacing(vec2(12.0, 8.0)).show(ui, |ui| {
-            ui.label("Name");
+            ui.label(tr("Name"));
             save |= ui.text_edit_singleline(&mut d.name).changed();
             ui.end_row();
-            ui.label("Controller");
+            ui.label(tr("Controller"));
             let before = d.controller;
             egui::ComboBox::from_id_salt("controller").selected_text(d.controller.label()).width(260.0).show_ui(ui, |ui| {
                 use crate::gcode::{Family, Support};
-                for (fam, title) in [(Family::GCode, "G-code controllers"), (Family::Lihuiyu, "K40 controllers"), (Family::Dsp, "DSP controllers"), (Family::Galvo, "Galvo controllers")] {
+                for (fam, title) in [(Family::GCode, tr("G-code controllers")), (Family::Lihuiyu, tr("K40 controllers")), (Family::Dsp, tr("DSP controllers")), (Family::Galvo, tr("Galvo controllers"))] {
                     ui.label(RichText::new(title).strong().size(11.5));
                     for c in crate::gcode::Controller::ALL.into_iter().filter(|c| c.family() == fam) {
                         let note = match c.support() {
                             Support::Full => "",
-                            Support::File => "  · files for Bambu Suite",
-                            Support::FileAndNetwork => "  · .rd files + network",
-                            Support::Usb if c == crate::gcode::Controller::K40Nano => "  · USB + .egv files",
-                            Support::Usb => "  · USB (untested)",
-                            Support::NotYet => "  · not yet",
+                            Support::File => tr("  · files for Bambu Suite"),
+                            Support::FileAndNetwork => tr("  · .rd files + network"),
+                            Support::Usb if c == crate::gcode::Controller::K40Nano => tr("  · USB + .egv files"),
+                            Support::Usb => tr("  · USB (untested)"),
+                            Support::NotYet => tr("  · not yet"),
                         };
                         let r = ui.add_enabled(c.support() != Support::NotYet, egui::Button::selectable(d.controller == c, format!("{}{}", c.label(), note)));
                         if r.clicked() {
@@ -468,11 +494,11 @@ fn settings(ctx: &Context, app: &mut App) {
             ui.end_row();
             ui.label("");
             let note = match d.controller.family() {
-                _ if d.controller == crate::gcode::Controller::BambuR1 => "Save G-code, then send it with Bambu Suite. Experimental: not yet tested on a real machine.",
-                crate::gcode::Family::GCode => "Send over USB/serial, or save G-code.",
-                crate::gcode::Family::Lihuiyu => "Send over USB, or save .egv files.",
-                crate::gcode::Family::Dsp => "Ruida: save .rd files or send over the network.",
-                crate::gcode::Family::Galvo => "Send over USB. Not yet tested on a real machine: start at low power.",
+                _ if d.controller == crate::gcode::Controller::BambuR1 => tr("Save G-code, then send it with Bambu Suite. Experimental: not yet tested on a real machine."),
+                crate::gcode::Family::GCode => tr("Send over USB/serial, or save G-code."),
+                crate::gcode::Family::Lihuiyu => tr("Send over USB, or save .egv files."),
+                crate::gcode::Family::Dsp => tr("Ruida: save .rd files or send over the network."),
+                crate::gcode::Family::Galvo => tr("Send over USB. Not yet tested on a real machine: start at low power."),
             };
             ui.label(RichText::new(note).size(11.0).weak());
             ui.end_row();
@@ -480,49 +506,49 @@ fn settings(ctx: &Context, app: &mut App) {
                 // its size, power range, origin and height come from Bambu's profile and the Laser panel
                 return;
             }
-            ui.label("Origin").on_hover_text("Where the laser's (0, 0) is");
+            ui.label(tr("Origin")).on_hover_text(tr("Where the laser's (0, 0) is"));
             ui.vertical(|ui| {
                 ui.set_max_width(300.0);
                 save |= origin_picker(ui, &mut d.origin);
                 let what = if d.controller.family() == crate::gcode::Family::GCode {
-                    "Match your laser: where it says X 0 Y 0 (usually where it homes). G-code is sent and saved counting from there. Your design stays where it is on the bed."
+                    tr("Match your laser: where it says X 0 Y 0 (usually where it homes). G-code is sent and saved counting from there. Your design stays where it is on the bed.")
                 } else {
-                    "Only changes how the rulers, the cursor and Properties count. This laser keeps its own home and coordinates, so jobs burn in the same place."
+                    tr("Only changes how the rulers, the cursor and Properties count. This laser keeps its own home and coordinates, so jobs burn in the same place.")
                 };
                 ui.label(RichText::new(what).size(11.0).weak());
             });
             ui.end_row();
             if d.controller == crate::gcode::Controller::EzCad2 {
                 let g = &mut d.galvo;
-                ui.label("Laser source");
+                ui.label(tr("Laser source"));
                 ui.horizontal(|ui| {
                     for s in crate::galvo::Source::ALL {
                         save |= ui.selectable_value(&mut g.source, s, s.label()).changed();
                     }
                 });
                 ui.end_row();
-                ui.label("Lens field");
-                if ui.add(u.len(&mut g.lens, 10.0, 600.0, 0.5)).on_hover_text("The size marked on the lens, e.g. 110 mm; it's also the work area").changed() {
+                ui.label(tr("Lens field"));
+                if ui.add(u.len(&mut g.lens, 10.0, 600.0, 0.5)).on_hover_text(tr("The size marked on the lens, e.g. 110 mm; it's also the work area")).changed() {
                     d.width = g.lens;
                     d.height = g.lens;
                     save = true;
                 }
                 ui.end_row();
-                ui.label("Orientation");
+                ui.label(tr("Orientation"));
                 ui.horizontal(|ui| {
-                    save |= ui.checkbox(&mut g.flip_x, "Flip X").changed();
-                    save |= ui.checkbox(&mut g.flip_y, "Flip Y").changed();
-                    save |= ui.checkbox(&mut g.swap_xy, "Swap X/Y").changed();
+                    save |= ui.checkbox(&mut g.flip_x, tr("Flip X")).changed();
+                    save |= ui.checkbox(&mut g.flip_y, tr("Flip Y")).changed();
+                    save |= ui.checkbox(&mut g.swap_xy, tr("Swap X/Y")).changed();
                 })
                 .response
-                .on_hover_text("If Frame traces the outline turned or mirrored, change these (the defaults suit most machines)");
+                .on_hover_text(tr("If Frame traces the outline turned or mirrored, change these (the defaults suit most machines)"));
                 ui.end_row();
-                ui.label("Correction file");
+                ui.label(tr("Correction file"));
                 ui.horizontal(|ui| {
-                    save |= ui.add(egui::TextEdit::singleline(&mut g.cor_file).hint_text("none (.cor from the EZCad folder)").desired_width(220.0)).changed();
+                    save |= ui.add(egui::TextEdit::singleline(&mut g.cor_file).hint_text(tr("none (.cor from the EZCad folder)")).desired_width(220.0)).changed();
                     #[cfg(not(target_arch = "wasm32"))]
-                    if ui.button("Browse…").clicked() {
-                        if let Some(p) = crate::platform::FileDialog::new().add_filter("Lens correction", &["cor"]).pick_file() {
+                    if ui.button(tr("Browse…")).clicked() {
+                        if let Some(p) = crate::platform::FileDialog::new().add_filter(tr("Lens correction"), &["cor"]).pick_file() {
                             g.cor_file = p.to_string_lossy().to_string();
                             // the file says which lens it was made for
                             if let Ok((_, lens)) = std::fs::read(&p).map_err(|e| e.to_string()).and_then(|b| crate::galvo::read_cor(&b)) {
@@ -537,36 +563,36 @@ fn settings(ctx: &Context, app: &mut App) {
                     }
                 });
                 ui.end_row();
-                ui.label("Travel speed");
+                ui.label(tr("Travel speed"));
                 save |= ui.add(u.speed(&mut g.jump_speed, 10.0, 20000.0, 10.0)).changed();
                 ui.end_row();
-                ui.label("Red pointer speed");
+                ui.label(tr("Red pointer speed"));
                 save |= ui.add(u.speed(&mut g.light_speed, 10.0, 20000.0, 10.0)).changed();
                 ui.end_row();
-                ui.label("Red pointer offset");
+                ui.label(tr("Red pointer offset"));
                 ui.horizontal(|ui| {
                     save |= ui.add(u.len(&mut g.light_offset_x, -20.0, 20.0, 0.05).prefix("X ")).changed();
                     save |= ui.add(u.len(&mut g.light_offset_y, -20.0, 20.0, 0.05).prefix("Y ")).changed();
                 })
                 .response
-                .on_hover_text("If the framed outline sits beside a test mark, enter how far it needs to move");
+                .on_hover_text(tr("If the framed outline sits beside a test mark, enter how far it needs to move"));
                 ui.end_row();
-                ui.label("Delays (µs)");
+                ui.label(tr("Delays (µs)"));
                 ui.horizontal(|ui| {
-                    save |= ui.add(crate::settings::num(&mut g.delay_on).range(-5000.0..=5000.0).prefix("on ")).changed();
-                    save |= ui.add(crate::settings::num(&mut g.delay_off).range(-5000.0..=5000.0).prefix("off ")).changed();
-                    save |= ui.add(crate::settings::num(&mut g.delay_polygon).range(0.0..=5000.0).prefix("corner ")).changed();
-                    save |= ui.add(crate::settings::num(&mut g.delay_end).range(0.0..=100000.0).prefix("end ")).changed();
+                    save |= ui.add(crate::settings::num(&mut g.delay_on).range(-5000.0..=5000.0).prefix(tr("on "))).changed();
+                    save |= ui.add(crate::settings::num(&mut g.delay_off).range(-5000.0..=5000.0).prefix(tr("off "))).changed();
+                    save |= ui.add(crate::settings::num(&mut g.delay_polygon).range(0.0..=5000.0).prefix(tr("corner "))).changed();
+                    save |= ui.add(crate::settings::num(&mut g.delay_end).range(0.0..=100000.0).prefix(tr("end "))).changed();
                 });
                 ui.end_row();
-                ui.label("Default frequency");
-                save |= ui.add(crate::settings::num(&mut g.frequency).range(1.0..=4000.0).suffix(" kHz")).on_hover_text("Used for layers whose frequency is 0").changed();
+                ui.label(tr("Default frequency"));
+                save |= ui.add(crate::settings::num(&mut g.frequency).range(1.0..=4000.0).suffix(" kHz")).on_hover_text(tr("Used for layers whose frequency is 0")).changed();
                 ui.end_row();
                 if g.source == crate::galvo::Source::Fiber {
-                    ui.label("MOPA pulse width");
+                    ui.label(tr("MOPA pulse width"));
                     ui.horizontal(|ui| {
                         let mut on = g.pulse_width.is_some();
-                        if ui.checkbox(&mut on, "").on_hover_text("Only for MOPA fiber sources").changed() {
+                        if ui.checkbox(&mut on, "").on_hover_text(tr("Only for MOPA fiber sources")).changed() {
                             g.pulse_width = if on { Some(4) } else { None };
                             save = true;
                         }
@@ -578,26 +604,26 @@ fn settings(ctx: &Context, app: &mut App) {
                 }
             }
             if d.controller == crate::gcode::Controller::K40Nano {
-                ui.label("Board");
+                ui.label(tr("Board"));
                 egui::ComboBox::from_id_salt("k40board").selected_text(d.board.as_str()).show_ui(ui, |ui| {
                     for b in crate::k40::BOARDS {
                         save |= ui.selectable_value(&mut d.board, b.to_string(), b).changed();
                     }
                 })
                 .response
-                .on_hover_text("Printed on the controller board (\"LASER-M2\" → M2). Most K40s have an M2.");
+                .on_hover_text(tr("Printed on the controller board (\"LASER-M2\" → M2). Most K40s have an M2."));
                 ui.end_row();
             }
             if d.controller == crate::gcode::Controller::Ruida {
-                ui.label("IP address");
-                save |= ui.add(egui::TextEdit::singleline(&mut d.ip).hint_text("e.g. 192.168.1.100")).on_hover_text("The address shown on the controller's panel (Ruida listens on UDP port 50200)").changed();
+                ui.label(tr("IP address"));
+                save |= ui.add(egui::TextEdit::singleline(&mut d.ip).hint_text("e.g. 192.168.1.100")).on_hover_text(tr("The address shown on the controller's panel (Ruida listens on UDP port 50200)")).changed();
                 ui.end_row();
             }
             if d.controller == crate::gcode::Controller::EzCad2 {
                 // the work area is the lens field (set above); the G-code settings below don't apply
                 return;
             }
-            ui.label("Work area");
+            ui.label(tr("Work area"));
             ui.horizontal(|ui| {
                 save |= ui.add(u.len(&mut d.width, 10.0, 5000.0, 1.0)).changed();
                 ui.label("×");
@@ -607,32 +633,32 @@ fn settings(ctx: &Context, app: &mut App) {
             if d.controller.family() != crate::gcode::Family::GCode {
                 return;
             }
-            ui.label("Max S value");
-            save |= ui.add(crate::settings::num(&mut d.s_max).range(1.0..=100000.0)).on_hover_text("GRBL $30 — usually 1000; Marlin 255").changed();
+            ui.label(tr("Max S value"));
+            save |= ui.add(crate::settings::num(&mut d.s_max).range(1.0..=100000.0)).on_hover_text(tr("GRBL $30 — usually 1000; Marlin 255")).changed();
             ui.end_row();
-            ui.label("Travel speed");
+            ui.label(tr("Travel speed"));
             save |= ui.add(u.speed(&mut d.rapid_speed, 1.0, 2000.0, 1.0)).changed();
             ui.end_row();
-            ui.label("Z axis");
-            save |= ui.checkbox(&mut d.has_z, "The controller moves the head up and down").on_hover_text("Shows Z buttons in the Laser panel, to set the focus").changed();
+            ui.label(tr("Z axis"));
+            save |= ui.checkbox(&mut d.has_z, tr("The controller moves the head up and down")).on_hover_text(tr("Shows Z buttons in the Laser panel, to set the focus")).changed();
             ui.end_row();
-            ui.label("Power mode");
-            save |= ui.add_enabled(d.controller.has_dynamic(), egui::Checkbox::new(&mut d.dynamic_power, "Dynamic (M4) — lower power in corners")).changed();
+            ui.label(tr("Power mode"));
+            save |= ui.add_enabled(d.controller.has_dynamic(), egui::Checkbox::new(&mut d.dynamic_power, tr("Dynamic (M4) — lower power in corners"))).changed();
             ui.end_row();
         });
         ui.separator();
-        ui.label(RichText::new("Cut optimization").strong()).on_hover_text("The order the laser cuts shapes on the same layer (LightBurn's defaults)");
+        ui.label(RichText::new(tr("Cut optimization")).strong()).on_hover_text(tr("The order the laser cuts shapes on the same layer (LightBurn's defaults)"));
         let o = &mut app.settings.device.opt;
-        save |= ui.checkbox(&mut o.reduce_travel, "Reduce travel moves (go to the nearest shape next)").changed();
-        save |= ui.checkbox(&mut o.inner_first, "Cut inner shapes first").changed();
-        save |= ui.checkbox(&mut o.best_direction, "Choose best direction (open lines from either end)").changed();
-        save |= ui.checkbox(&mut o.best_start, "Choose best starting point (closed shapes)").changed();
-        ui.label(RichText::new("Layers are cut in the order of the Layers list; within a layer the options above apply.").size(11.0).weak());
+        save |= ui.checkbox(&mut o.reduce_travel, tr("Reduce travel moves (go to the nearest shape next)")).changed();
+        save |= ui.checkbox(&mut o.inner_first, tr("Cut inner shapes first")).changed();
+        save |= ui.checkbox(&mut o.best_direction, tr("Choose best direction (open lines from either end)")).changed();
+        save |= ui.checkbox(&mut o.best_start, tr("Choose best starting point (closed shapes)")).changed();
+        ui.label(RichText::new(tr("Layers are cut in the order of the Layers list; within a layer the options above apply.")).size(11.0).weak());
         ui.separator();
-        ui.label(RichText::new("AI outlines").strong());
+        ui.label(RichText::new(tr("AI outlines")).strong());
         save |= ai_settings_ui(ui, app);
         ui.separator();
-        ui.label(RichText::new(format!("Settings file: {}", crate::settings::Settings::path().map(|p| p.display().to_string()).unwrap_or_default())).size(10.5));
+        ui.label(RichText::new(tf!("Settings file: {0}", 0 = crate::settings::Settings::path().map(|p| p.display().to_string()).unwrap_or_default())).size(10.5));
     });
     if retheme {
         app.apply_theme(ctx);
@@ -677,7 +703,7 @@ fn origin_picker(ui: &mut egui::Ui, origin: &mut [u8; 2]) -> bool {
             ui.end_row();
         }
     });
-    ui.label(format!("{} is (0, 0)", crate::gcode::origin_name(now)));
+    ui.label(tf!("{0} is (0, 0)", 0 = crate::gcode::origin_name(now)));
     changed
 }
 
@@ -718,7 +744,7 @@ fn trace(ctx: &Context, app: &mut App) {
     }
     let mut open = true;
     let mut accept = false;
-    egui::Window::new("Trace Image").open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(380.0).show(ctx, |ui| {
+    egui::Window::new(tr("Trace Image")).open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(380.0).show(ctx, |ui| {
         // live preview inside the window
         if let Some(tex) = &app.trace.thumb {
             let (iw, ih) = app.trace.thumb_size;
@@ -733,11 +759,11 @@ fn trace(ctx: &Context, app: &mut App) {
                 painter.add(egui::Shape::line(pts, egui::Stroke::new(1.5, Color32::from_rgb(30, 200, 110))));
             }
             ui.horizontal(|ui| {
-                if ui.selectable_label(!app.trace.show_original, "What gets traced").clicked() {
+                if ui.selectable_label(!app.trace.show_original, tr("What gets traced")).clicked() {
                     app.trace.show_original = false;
                     app.trace.preview_for = None;
                 }
-                if ui.selectable_label(app.trace.show_original, "Original").clicked() {
+                if ui.selectable_label(app.trace.show_original, tr("Original")).clicked() {
                     app.trace.show_original = true;
                     app.trace.preview_for = None;
                 }
@@ -745,52 +771,52 @@ fn trace(ctx: &Context, app: &mut App) {
         }
         let p = &mut app.trace.params;
         egui::Grid::new("tr").num_columns(2).spacing(vec2(10.0, 8.0)).show(ui, |ui| {
-            ui.label("Method");
+            ui.label(tr("Method"));
             egui::ComboBox::from_id_salt("engine").selected_text(p.engine.label()).show_ui(ui, |ui| {
                 for e in crate::imaging::TraceEngine::ALL {
                     ui.selectable_value(&mut p.engine, e, e.label());
                 }
             });
             ui.end_row();
-            ui.label("Threshold");
-            ui.add(egui::Slider::new(&mut p.threshold, 0..=255)).on_hover_text("Pixels darker than this are traced");
+            ui.label(tr("Threshold"));
+            ui.add(egui::Slider::new(&mut p.threshold, 0..=255)).on_hover_text(tr("Pixels darker than this are traced"));
             ui.end_row();
-            ui.label("Cutoff");
-            ui.add(egui::Slider::new(&mut p.cutoff, 0..=255)).on_hover_text("Pixels darker than this are ignored (trace a band of grays)");
+            ui.label(tr("Cutoff"));
+            ui.add(egui::Slider::new(&mut p.cutoff, 0..=255)).on_hover_text(tr("Pixels darker than this are ignored (trace a band of grays)"));
             ui.end_row();
-            ui.label("Ignore less than");
-            ui.add(egui::Slider::new(&mut p.ignore_less_than, 0.0..=50.0).suffix(" px")).on_hover_text("Drop specks smaller than this");
+            ui.label(tr("Ignore less than"));
+            ui.add(egui::Slider::new(&mut p.ignore_less_than, 0.0..=50.0).suffix(" px")).on_hover_text(tr("Drop specks smaller than this"));
             ui.end_row();
-            ui.label("Smoothness");
+            ui.label(tr("Smoothness"));
             ui.add(egui::Slider::new(&mut p.smoothness, 0.0..=4.0));
             ui.end_row();
-            ui.label("Optimize");
-            ui.add(egui::Slider::new(&mut p.optimize, 0.0..=4.0)).on_hover_text("Higher = fewer points");
+            ui.label(tr("Optimize"));
+            ui.add(egui::Slider::new(&mut p.optimize, 0.0..=4.0)).on_hover_text(tr("Higher = fewer points"));
             ui.end_row();
-            ui.label("Trace light parts");
+            ui.label(tr("Trace light parts"));
             ui.checkbox(&mut p.invert, "");
             ui.end_row();
-            ui.label("Put on layer");
+            ui.label(tr("Put on layer"));
             egui::ComboBox::from_id_salt("trace_layer").selected_text(layer_name(app.trace.layer)).show_ui(ui, |ui| {
                 for l in 0..COLOR_LAYERS {
                     ui.selectable_value(&mut app.trace.layer, l, layer_name(l));
                 }
             });
             ui.end_row();
-            ui.label("Delete image after");
+            ui.label(tr("Delete image after"));
             ui.checkbox(&mut app.trace.delete_image, "");
             ui.end_row();
         });
         let pts: usize = app.trace.preview.iter().map(|l| l.len()).sum();
-        ui.label(RichText::new(format!("{} outlines, {} points (also shown in green on the bed)", app.trace.preview.len(), pts)).size(11.5));
+        ui.label(RichText::new(tf!("{0} outlines, {1} points (also shown in green on the bed)", 0 = app.trace.preview.len(), 1 = pts)).size(11.5));
         ui.horizontal(|ui| {
-            if ui.add(egui::Button::new(RichText::new("Add outlines").strong()).fill(ACCENT.gamma_multiply(0.8))).clicked() {
+            if ui.add(egui::Button::new(RichText::new(tr("Add outlines")).strong()).fill(ACCENT.gamma_multiply(0.8))).clicked() {
                 accept = true;
             }
-            if ui.button("Defaults").clicked() {
+            if ui.button(tr("Defaults")).clicked() {
                 app.trace.params = Default::default();
             }
-            if ui.button("Ask AI instead…").on_hover_text("Use your AI tool of choice to find outlines").clicked() {
+            if ui.button(tr("Ask AI instead…")).on_hover_text(tr("Use your AI tool of choice to find outlines")).clicked() {
                 app.win_mcp = true;
             }
         });
@@ -813,7 +839,7 @@ fn trace(ctx: &Context, app: &mut App) {
 pub fn ai_settings_ui(ui: &mut egui::Ui, app: &mut App) -> bool {
     use crate::settings::AiProvider;
     let mut changed = false;
-    ui.label(RichText::new("Optional. The built-in tracers are open source and work offline; an AI tool can help with photos where a brightness trace isn't enough.").size(11.5));
+    ui.label(RichText::new(tr("Optional. The built-in tracers are open source and work offline; an AI tool can help with photos where a brightness trace isn't enough.")).size(11.5));
     let ai = &mut app.settings.ai;
     egui::ComboBox::from_id_salt("ai_provider").selected_text(ai.provider.label()).width(320.0).show_ui(ui, |ui| {
         for p in AiProvider::ALL {
@@ -823,42 +849,42 @@ pub fn ai_settings_ui(ui: &mut egui::Ui, app: &mut App) -> bool {
     egui::Grid::new("ai_cfg").num_columns(2).spacing(vec2(12.0, 8.0)).show(ui, |ui| {
         match ai.provider {
             AiProvider::Anthropic => {
-                ui.label("API key");
-                changed |= ui.add(egui::TextEdit::singleline(&mut ai.api_key).password(true).hint_text("leave empty to use ANTHROPIC_API_KEY")).changed();
+                ui.label(tr("API key"));
+                changed |= ui.add(egui::TextEdit::singleline(&mut ai.api_key).password(true).hint_text(tr("leave empty to use ANTHROPIC_API_KEY"))).changed();
                 ui.end_row();
-                ui.label("Model");
-                changed |= ui.add(egui::TextEdit::singleline(&mut ai.anthropic_model).hint_text("claude-opus-5-5")).changed();
+                ui.label(tr("Model"));
+                changed |= ui.add(egui::TextEdit::singleline(&mut ai.anthropic_model).hint_text(tr("claude-opus-5-5"))).changed();
                 ui.end_row();
             }
             AiProvider::OpenAiCompatible => {
-                ui.label("Server");
-                changed |= ui.add(egui::TextEdit::singleline(&mut ai.openai_base_url).hint_text("https://api.openai.com/v1  or  http://localhost:11434/v1")).changed();
+                ui.label(tr("Server"));
+                changed |= ui.add(egui::TextEdit::singleline(&mut ai.openai_base_url).hint_text(tr("https://api.openai.com/v1  or  http://localhost:11434/v1"))).changed();
                 ui.end_row();
-                ui.label("Vision model");
-                changed |= ui.add(egui::TextEdit::singleline(&mut ai.openai_model).hint_text("e.g. gpt-5, llava, qwen2.5-vl")).changed();
+                ui.label(tr("Vision model"));
+                changed |= ui.add(egui::TextEdit::singleline(&mut ai.openai_model).hint_text(tr("e.g. gpt-5, llava, qwen2.5-vl"))).changed();
                 ui.end_row();
-                ui.label("API key");
-                changed |= ui.add(egui::TextEdit::singleline(&mut ai.api_key).password(true).hint_text("not needed for local servers")).changed();
+                ui.label(tr("API key"));
+                changed |= ui.add(egui::TextEdit::singleline(&mut ai.api_key).password(true).hint_text(tr("not needed for local servers"))).changed();
                 ui.end_row();
             }
             AiProvider::Mcp => {
                 let m = &mut app.settings.mcp;
-                ui.label("Command");
-                changed |= ui.add(egui::TextEdit::singleline(&mut m.command).hint_text("e.g. npx, uvx, /path/to/server")).changed();
+                ui.label(tr("Command"));
+                changed |= ui.add(egui::TextEdit::singleline(&mut m.command).hint_text(tr("e.g. npx, uvx, /path/to/server"))).changed();
                 ui.end_row();
-                ui.label("Arguments");
+                ui.label(tr("Arguments"));
                 changed |= ui.text_edit_singleline(&mut m.args).changed();
                 ui.end_row();
-                ui.label("Tool name");
+                ui.label(tr("Tool name"));
                 changed |= ui.text_edit_singleline(&mut m.tool).changed();
                 ui.end_row();
             }
         }
     });
     if app.settings.ai.provider != AiProvider::Mcp && !app.settings.ai.api_key.is_empty() {
-        ui.label(RichText::new("The key is saved in your BurnCraft settings file on this computer.").size(10.5));
+        ui.label(RichText::new(tr("The key is saved in your BurnCraft settings file on this computer.")).size(10.5));
     }
-    ui.label(RichText::new("BurnCraft is also an MCP server: run “burncraft --mcp” so an assistant can trace images and add outlines to projects.").size(10.5));
+    ui.label(RichText::new(tr("BurnCraft is also an MCP server: run “burncraft --mcp” so an assistant can trace images and add outlines to projects.")).size(10.5));
     changed
 }
 
@@ -892,15 +918,15 @@ fn mcp(ctx: &Context, app: &mut App) {
     let mut start = false;
     let mut accept = false;
     let mut save = false;
-    egui::Window::new("AI Outline").open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(420.0).show(ctx, |ui| {
-        ui.label("Send the selected image to your AI tool and get back vector outlines.");
+    egui::Window::new(tr("AI Outline")).open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(420.0).show(ctx, |ui| {
+        ui.label(tr("Send the selected image to your AI tool and get back vector outlines."));
         ui.add_space(4.0);
         save |= ai_settings_ui(ui, app);
         ui.separator();
-        ui.label("What to look for");
+        ui.label(tr("What to look for"));
         save |= ui.add(egui::TextEdit::multiline(&mut app.settings.mcp.instructions).desired_rows(2).desired_width(f32::INFINITY)).changed();
         ui.horizontal(|ui| {
-            ui.label("Put on layer");
+            ui.label(tr("Put on layer"));
             egui::ComboBox::from_id_salt("mcp_layer").selected_text(layer_name(app.trace.layer)).show_ui(ui, |ui| {
                 for l in 0..COLOR_LAYERS {
                     ui.selectable_value(&mut app.trace.layer, l, layer_name(l));
@@ -912,11 +938,11 @@ fn mcp(ctx: &Context, app: &mut App) {
             McpState::Running { started, .. } => {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(format!("Waiting for the AI… {:.0}s", now - started));
+                    ui.label(tf!("Waiting for the AI… {0}s", 0 = format_args!("{:.0}", now - started)));
                 });
             }
             McpState::Done { lines, .. } => {
-                ui.label(RichText::new(format!("Got {} outlines (green on the bed).", lines.len())).color(Color32::from_rgb(70, 200, 110)));
+                ui.label(RichText::new(tf!("Got {0} outlines (green on the bed).", 0 = lines.len())).color(Color32::from_rgb(70, 200, 110)));
             }
             McpState::Failed(e) => {
                 ui.label(RichText::new(e).color(Color32::from_rgb(235, 90, 80)));
@@ -925,10 +951,10 @@ fn mcp(ctx: &Context, app: &mut App) {
         ui.horizontal(|ui| {
             let running = matches!(app.mcp, McpState::Running { .. });
             let ready = app.settings.ai.provider != crate::settings::AiProvider::Mcp || !app.settings.mcp.command.trim().is_empty();
-            if ui.add_enabled(!running && ready, egui::Button::new("Ask")).clicked() {
+            if ui.add_enabled(!running && ready, egui::Button::new(tr("Ask"))).clicked() {
                 start = true;
             }
-            if matches!(app.mcp, McpState::Done { .. }) && ui.add(egui::Button::new(RichText::new("Add outlines").strong()).fill(ACCENT.gamma_multiply(0.8))).clicked() {
+            if matches!(app.mcp, McpState::Done { .. }) && ui.add(egui::Button::new(RichText::new(tr("Add outlines")).strong()).fill(ACCENT.gamma_multiply(0.8))).clicked() {
                 accept = true;
             }
         });
@@ -987,7 +1013,7 @@ fn search(ctx: &Context, app: &mut App, run: &mut Vec<Action>) {
         let col = theme::colors(ui.visuals().dark_mode);
         egui::Frame::popup(ui.style()).fill(col.panel).inner_margin(10.0).show(ui, |ui| {
             ui.set_width(440.0);
-            let r = ui.add(egui::TextEdit::singleline(&mut app.search_text).hint_text("Search commands…").desired_width(f32::INFINITY).font(egui::TextStyle::Heading));
+            let r = ui.add(egui::TextEdit::singleline(&mut app.search_text).hint_text(tr("Search commands…")).desired_width(f32::INFINITY).font(egui::TextStyle::Heading));
             r.request_focus();
             let (down, up, enter, esc) = ui.input(|i| (i.key_pressed(egui::Key::ArrowDown), i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
             if r.changed() {
@@ -1020,7 +1046,7 @@ fn search(ctx: &Context, app: &mut App, run: &mut Vec<Action>) {
                 }
             }
             if hits.is_empty() {
-                ui.label("No matching command");
+                ui.label(tr("No matching command"));
             }
         });
     });
@@ -1034,7 +1060,7 @@ fn notes(ctx: &Context, app: &mut App) {
         return;
     }
     let mut open = true;
-    egui::Window::new("Project notes").open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_size(vec2(360.0, 240.0)).show(ctx, |ui| {
+    egui::Window::new(tr("Project notes")).open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_size(vec2(360.0, 240.0)).show(ctx, |ui| {
         if ui.add(egui::TextEdit::multiline(&mut app.doc.notes).desired_width(f32::INFINITY).desired_rows(10)).changed() {
             app.dirty = true;
         }
@@ -1052,7 +1078,7 @@ fn array(ctx: &Context, app: &mut App) {
     let mut open = true;
     let mut go = false;
     let editing = app.array_edit.is_some();
-    egui::Window::new(if editing { "Edit Grid Array" } else { "Grid Array" }).open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).show(ctx, |ui| {
+    egui::Window::new(if editing { tr("Edit Grid Array") } else { tr("Grid Array") }).open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).show(ctx, |ui| {
         // the size of what is being copied (the array's originals when editing)
         let src: Vec<usize> = match app.array_edit.and_then(|ai| app.doc.arrays.get(ai)) {
             Some(a) => a.sources.iter().filter_map(|id| app.doc.shapes.iter().position(|s| s.id == *id)).collect(),
@@ -1065,24 +1091,24 @@ fn array(ctx: &Context, app: &mut App) {
         // Grid Array dialog (same options as LightBurn's): spacing either
         // "Distance from Center to Center" or "Padding Between Edges"
         ui.horizontal(|ui| {
-            ui.selectable_value(c2c, false, "Padding Between Edges");
-            ui.selectable_value(c2c, true, "Distance from Center to Center");
+            ui.selectable_value(c2c, false, tr("Padding Between Edges"));
+            ui.selectable_value(c2c, true, tr("Distance from Center to Center"));
         });
         egui::Grid::new("arr").num_columns(2).show(ui, |ui| {
-            ui.label("X Columns");
+            ui.label(tr("X Columns"));
             ui.add(crate::settings::num(c).range(1..=100));
             ui.end_row();
-            ui.label("Y Rows");
+            ui.label(tr("Y Rows"));
             ui.add(crate::settings::num(r).range(1..=100));
             ui.end_row();
             let off = |c2c: bool, size: f64| if c2c { size } else { 0.0 };
-            ui.label("X Spacing");
+            ui.label(tr("X Spacing"));
             let mut sx = *gx + off(*c2c, bw);
             if ui.add(u.len(&mut sx, -100000.0, 100000.0, 0.5)).changed() {
                 *gx = sx - off(*c2c, bw);
             }
             ui.end_row();
-            ui.label("Y Spacing");
+            ui.label(tr("Y Spacing"));
             let mut sy = *gy + off(*c2c, bh);
             if ui.add(u.len(&mut sy, -100000.0, 100000.0, 0.5)).changed() {
                 *gy = sy - off(*c2c, bh);
@@ -1092,8 +1118,8 @@ fn array(ctx: &Context, app: &mut App) {
         // "Total Size: %1 %3 x %2 %3  (Count: %4)"
         let tw = *c as f64 * bw + (*c as f64 - 1.0).max(0.0) * *gx;
         let th = *r as f64 * bh + (*r as f64 - 1.0).max(0.0) * *gy;
-        ui.label(RichText::new(format!("Total Size: {} {u2} x {} {u2}  (Count: {})", fmt_num(u.round(tw)), fmt_num(u.round(th)), *c * *r, u2 = u.suffix())).size(11.5));
-        go = ui.button(if editing { "Update array" } else { "Make copies" }).clicked();
+        ui.label(RichText::new(tf!("Total Size: {0} {u2} x {1} {u2}  (Count: {2})", 0 = fmt_num(u.round(tw)), u2 = u.suffix(), 1 = fmt_num(u.round(th)), 2 = *c * *r)).size(11.5));
+        go = ui.button(if editing { tr("Update array") } else { tr("Make copies") }).clicked();
     });
     if go && (editing || !app.sel.is_empty()) {
         let (cols, rows, gap_x, gap_y) = app.array;
@@ -1118,49 +1144,49 @@ fn offset(ctx: &Context, app: &mut App) {
     let mut open = true;
     let mut go = false;
     let before = app.offset_opts;
-    egui::Window::new("Offset Shapes").open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(300.0).show(ctx, |ui| {
+    egui::Window::new(tr("Offset Shapes")).open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(300.0).show(ctx, |ui| {
         let o = &mut app.offset_opts;
         egui::Grid::new("off").num_columns(2).spacing(vec2(10.0, 8.0)).show(ui, |ui| {
-            ui.label("Distance");
-            ui.add(u.len(&mut o.dist, 0.0, crate::ops::OffsetOpts::MAX_DIST, crate::ops::OffsetOpts::DIST_STEP * 0.1)).on_hover_text("How far the generated offset curve will be from the source shapes");
+            ui.label(tr("Distance"));
+            ui.add(u.len(&mut o.dist, 0.0, crate::ops::OffsetOpts::MAX_DIST, crate::ops::OffsetOpts::DIST_STEP * 0.1)).on_hover_text(tr("How far the generated offset curve will be from the source shapes"));
             ui.end_row();
-            ui.label("Direction");
+            ui.label(tr("Direction"));
             ui.horizontal(|ui| {
-                ui.selectable_value(&mut o.dir, OffsetDir::Outward, "Outward");
-                ui.selectable_value(&mut o.dir, OffsetDir::Inward, "Inward");
-                ui.selectable_value(&mut o.dir, OffsetDir::Both, "Both");
+                ui.selectable_value(&mut o.dir, OffsetDir::Outward, tr("Outward"));
+                ui.selectable_value(&mut o.dir, OffsetDir::Inward, tr("Inward"));
+                ui.selectable_value(&mut o.dir, OffsetDir::Both, tr("Both"));
             });
             ui.end_row();
-            ui.label("Corners");
+            ui.label(tr("Corners"));
             ui.horizontal(|ui| {
-                ui.selectable_value(&mut o.join, OffsetJoin::Round, "Round");
-                ui.selectable_value(&mut o.join, OffsetJoin::Bevel, "Bevel");
-                ui.selectable_value(&mut o.join, OffsetJoin::Corner, "Corner");
+                ui.selectable_value(&mut o.join, OffsetJoin::Round, tr("Round"));
+                ui.selectable_value(&mut o.join, OffsetJoin::Bevel, tr("Bevel"));
+                ui.selectable_value(&mut o.join, OffsetJoin::Corner, tr("Corner"));
             });
             ui.end_row();
-            ui.label("Outer Shapes Only");
-            ui.checkbox(&mut o.outer_only, "").on_hover_text("Only offset the outer shapes - useful when you just want an outline");
+            ui.label(tr("Outer Shapes Only"));
+            ui.checkbox(&mut o.outer_only, "").on_hover_text(tr("Only offset the outer shapes - useful when you just want an outline"));
             ui.end_row();
-            ui.label("Select Resulting Objects");
-            ui.checkbox(&mut o.select_result, "").on_hover_text("After offsetting, the resulting shapes will replace the current selection");
+            ui.label(tr("Select Resulting Objects"));
+            ui.checkbox(&mut o.select_result, "").on_hover_text(tr("After offsetting, the resulting shapes will replace the current selection"));
             ui.end_row();
-            ui.label("Delete Original Objects");
-            ui.checkbox(&mut o.replace, "").on_hover_text("After offsetting, the original shapes will be deleted");
+            ui.label(tr("Delete Original Objects"));
+            ui.checkbox(&mut o.replace, "").on_hover_text(tr("After offsetting, the original shapes will be deleted"));
             ui.end_row();
-            ui.label("Optimize / Simplify Results");
-            ui.checkbox(&mut o.optimize, "").on_hover_text("After offsetting, the resulting curves are simplified to reduce the complexity of the output");
+            ui.label(tr("Optimize / Simplify Results"));
+            ui.checkbox(&mut o.optimize, "").on_hover_text(tr("After offsetting, the resulting curves are simplified to reduce the complexity of the output"));
             ui.end_row();
             if o.optimize {
-                ui.label("Tolerance");
+                ui.label(tr("Tolerance"));
                 ui.add(u.len(&mut o.simplify, 0.0, crate::ops::OffsetOpts::MAX_TOL, crate::ops::OffsetOpts::TOL_STEP).max_decimals(5));
                 ui.end_row();
             }
         });
         if crate::ops::selection_overlaps(&app.doc, &app.sel) {
-            ui.label(RichText::new("Intersecting shapes detected: some selected shapes overlap. Offsets are applied to each shape on its own, which may give unexpected results — consider combining them first (Modify → Union).").size(11.5).color(Color32::from_rgb(240, 170, 40)));
+            ui.label(RichText::new(tr("Intersecting shapes detected: some selected shapes overlap. Offsets are applied to each shape on its own, which may give unexpected results — consider combining them first (Modify → Union).")).size(11.5).color(Color32::from_rgb(240, 170, 40)));
         }
-        ui.label(RichText::new("The result is previewed in orange on the bed.").size(11.5));
-        go = ui.add(egui::Button::new(RichText::new("Offset").strong()).fill(ACCENT.gamma_multiply(0.8))).clicked();
+        ui.label(RichText::new(tr("The result is previewed in orange on the bed.")).size(11.5));
+        go = ui.add(egui::Button::new(RichText::new(tr("Offset")).strong()).fill(ACCENT.gamma_multiply(0.8))).clicked();
     });
     if before != app.offset_opts || app.offset_preview.is_empty() {
         app.offset_preview = crate::ops::offset_preview(&app.doc, &app.sel, &app.offset_opts);
@@ -1196,42 +1222,42 @@ fn circular(ctx: &Context, app: &mut App) {
     let mut open = true;
     let mut go = false;
     let editing = app.array_edit.is_some();
-    egui::Window::new(if editing { "Edit Circular Array" } else { "Circular Array" }).open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(300.0).show(ctx, |ui| {
+    egui::Window::new(if editing { tr("Edit Circular Array") } else { tr("Circular Array") }).open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(300.0).show(ctx, |ui| {
         let (count, span, rotate, center) = &mut app.circular;
         egui::Grid::new("circ").num_columns(2).spacing(vec2(10.0, 8.0)).show(ui, |ui| {
-            ui.label("Copies (total)");
+            ui.label(tr("Copies (total)"));
             ui.add(crate::settings::num(count).range(2..=360));
             ui.end_row();
-            ui.label("Angle");
-            ui.add(crate::settings::num(span).range(-360.0..=360.0).suffix("°")).on_hover_text("360° spreads the copies evenly all the way round");
+            ui.label(tr("Angle"));
+            ui.add(crate::settings::num(span).range(-360.0..=360.0).suffix("°")).on_hover_text(tr("360° spreads the copies evenly all the way round"));
             ui.end_row();
-            ui.label("Center X");
+            ui.label(tr("Center X"));
             ui.add(u.len(&mut center.x, -100000.0, 100000.0, 0.5));
             ui.end_row();
-            ui.label("Center Y");
+            ui.label(tr("Center Y"));
             ui.add(u.len(&mut center.y, -100000.0, 100000.0, 0.5));
             ui.end_row();
-            ui.label("Rotate copies");
-            ui.checkbox(rotate, "").on_hover_text("Turn each copy to face the center, like spokes");
+            ui.label(tr("Rotate copies"));
+            ui.checkbox(rotate, "").on_hover_text(tr("Turn each copy to face the center, like spokes"));
             ui.end_row();
         });
         ui.horizontal(|ui| {
-            if ui.button("Center of bed").clicked() {
+            if ui.button(tr("Center of bed")).clicked() {
                 *center = p2(app.settings.device.width / 2.0, app.settings.device.height / 2.0);
             }
-            if ui.button("Below selection").clicked() {
+            if ui.button(tr("Below selection")).clicked() {
                 let b = crate::ops::selection_bbox(&app.doc, &app.sel);
                 *center = p2(b.center().x, b.min.y - b.height().max(10.0));
             }
             // LightBurn: "Use Last Selected Object Position As Center"
-            if ui.add_enabled(app.sel.len() >= 2, egui::Button::new("Last selected shape")).on_hover_text("Use the center of the last selected shape (it isn't copied)").clicked() {
+            if ui.add_enabled(app.sel.len() >= 2, egui::Button::new(tr("Last selected shape"))).on_hover_text(tr("Use the center of the last selected shape (it isn't copied)")).clicked() {
                 if let Some(last) = app.sel.pop() {
                     *center = app.doc.shapes[last].bbox().center();
                 }
             }
         });
-        ui.label(RichText::new("The center is marked with a cross on the bed.").size(11.5));
-        go = ui.add(egui::Button::new(RichText::new(if editing { "Update array" } else { "Make copies" }).strong()).fill(ACCENT.gamma_multiply(0.8))).clicked();
+        ui.label(RichText::new(tr("The center is marked with a cross on the bed.")).size(11.5));
+        go = ui.add(egui::Button::new(RichText::new(if editing { tr("Update array") } else { tr("Make copies") }).strong()).fill(ACCENT.gamma_multiply(0.8))).clicked();
     });
     if go && (editing || !app.sel.is_empty()) {
         let (count, span, rotate, center) = app.circular;
@@ -1252,43 +1278,43 @@ fn along_curve(ctx: &Context, app: &mut App) {
     let u = app.settings.units;
     let mut open = true;
     let mut go = false;
-    let title = if app.curve_dlg.0 { "Align to Path" } else { "Pattern on Path" };
+    let title = if app.curve_dlg.0 { tr("Align to Path") } else { tr("Pattern on Path") };
     egui::Window::new(title).open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(320.0).show(ctx, |ui| {
         let (align, _, rotate, anchor) = &mut app.curve_dlg;
         let pc = &mut app.path_copy;
         ui.horizontal(|ui| {
-            ui.selectable_value(align, false, "Copy along the curve");
-            ui.selectable_value(align, true, "Move onto the curve");
+            ui.selectable_value(align, false, tr("Copy along the curve"));
+            ui.selectable_value(align, true, tr("Move onto the curve"));
         });
         egui::Grid::new("curve").num_columns(2).spacing(vec2(10.0, 8.0)).show(ui, |ui| {
             if !*align {
-                ui.radio_value(&mut pc.by_spacing, false, "Number of Copies");
+                ui.radio_value(&mut pc.by_spacing, false, tr("Number of Copies"));
                 ui.add_enabled(!pc.by_spacing, crate::settings::num(&mut pc.copies).range(1..=crate::sketch::PATH_COPIES_MAX));
                 ui.end_row();
-                ui.radio_value(&mut pc.by_spacing, true, "Space Between Copies");
+                ui.radio_value(&mut pc.by_spacing, true, tr("Space Between Copies"));
                 ui.add_enabled(pc.by_spacing, u.len(&mut pc.spacing, crate::sketch::PATH_SPACING_MIN, crate::sketch::PATH_SPACING_MAX, 0.5));
                 ui.end_row();
-                ui.label("Rotate Copies");
-                ui.checkbox(&mut pc.rotate, "").on_hover_text("Turn each copy by how much the path has turned since the start");
+                ui.label(tr("Rotate Copies"));
+                ui.checkbox(&mut pc.rotate, "").on_hover_text(tr("Turn each copy by how much the path has turned since the start"));
                 ui.end_row();
-                ui.checkbox(&mut pc.scale, "Scale Copies");
-                ui.add_enabled(pc.scale, crate::settings::num(&mut pc.scale_pct).range(1.0..=2000.0).suffix(" %")).on_hover_text("Size of the last copy; the ones between grow or shrink evenly");
+                ui.checkbox(&mut pc.scale, tr("Scale Copies"));
+                ui.add_enabled(pc.scale, crate::settings::num(&mut pc.scale_pct).range(1.0..=2000.0).suffix(" %")).on_hover_text(tr("Size of the last copy; the ones between grow or shrink evenly"));
                 ui.end_row();
             } else {
-                ui.label("Follow the curve");
-                ui.checkbox(rotate, "").on_hover_text("Turn each piece to follow the direction of the curve");
+                ui.label(tr("Follow the curve"));
+                ui.checkbox(rotate, "").on_hover_text(tr("Turn each piece to follow the direction of the curve"));
                 ui.end_row();
-                ui.label("Sit on the curve by");
+                ui.label(tr("Sit on the curve by"));
                 ui.horizontal(|ui| {
-                    ui.selectable_value(anchor, crate::sketch::CurveAnchor::Center, "Center");
-                    ui.selectable_value(anchor, crate::sketch::CurveAnchor::Bottom, "Bottom");
+                    ui.selectable_value(anchor, crate::sketch::CurveAnchor::Center, tr("Center"));
+                    ui.selectable_value(anchor, crate::sketch::CurveAnchor::Bottom, tr("Bottom"));
                 });
                 ui.end_row();
             }
         });
         let ok = app.sel.len() >= 2 || app.array_edit.is_some();
-        ui.label(RichText::new(if ok { "The last selected shape is the curve. Copies start where the curve passes nearest the shapes and keep their offset from it." } else { "Select the shapes, then Shift-click the curve last." }).size(11.5));
-        let label = if *align { "Align" } else if app.array_edit.is_some() { "Update array" } else { "Make copies" };
+        ui.label(RichText::new(if ok { tr("The last selected shape is the curve. Copies start where the curve passes nearest the shapes and keep their offset from it.") } else { tr("Select the shapes, then Shift-click the curve last.") }).size(11.5));
+        let label = if *align { tr("Align") } else if app.array_edit.is_some() { tr("Update array") } else { tr("Make copies") };
         go = ui.add_enabled(ok, egui::Button::new(RichText::new(label).strong()).fill(ACCENT.gamma_multiply(0.8))).clicked();
     });
     if go {
@@ -1325,7 +1351,7 @@ fn barcode(ctx: &Context, app: &mut App) {
     let u = app.settings.units;
     let mut open = true;
     let mut add = false;
-    egui::Window::new("Barcode / QR Code").open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(360.0).show(ctx, |ui| {
+    egui::Window::new(tr("Barcode / QR Code")).open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(360.0).show(ctx, |ui| {
         let st = &mut app.barcode;
         ui.horizontal_wrapped(|ui| {
             for k in Kind::ALL {
@@ -1335,22 +1361,22 @@ fn barcode(ctx: &Context, app: &mut App) {
         ui.label(RichText::new(st.kind.hint()).size(11.5));
         ui.add(egui::TextEdit::singleline(&mut st.text).desired_width(f32::INFINITY));
         egui::Grid::new("bc").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
-            ui.label("Width");
+            ui.label(tr("Width"));
             ui.add(u.len(&mut st.width, 5.0, 500.0, 0.5));
             ui.end_row();
             if !st.kind.is_2d() {
-                ui.label("Bar height");
+                ui.label(tr("Bar height"));
                 ui.add(u.len(&mut st.height, 2.0, 300.0, 0.5));
                 ui.end_row();
-                ui.label("Digits/text under bars");
+                ui.label(tr("Digits/text under bars"));
                 ui.checkbox(&mut st.human_text, "");
                 ui.end_row();
             }
-            ui.label("Quiet zone");
-            ui.checkbox(&mut st.quiet_zone, "").on_hover_text("Blank margin scanners need around the code");
+            ui.label(tr("Quiet zone"));
+            ui.checkbox(&mut st.quiet_zone, "").on_hover_text(tr("Blank margin scanners need around the code"));
             ui.end_row();
-            ui.label("Invert (dark materials)");
-            ui.checkbox(&mut st.invert, "").on_hover_text("Burn the light parts instead, for slate, anodized metal or dark wood");
+            ui.label(tr("Invert (dark materials)"));
+            ui.checkbox(&mut st.invert, "").on_hover_text(tr("Burn the light parts instead, for slate, anodized metal or dark wood"));
             ui.end_row();
         });
         match encode(st.kind, &st.text) {
@@ -1369,8 +1395,8 @@ fn barcode(ctx: &Context, app: &mut App) {
                     let r = egui::Rect::from_min_size(tl, vec2((lb.width() * scale) as f32, (lb.height() * scale) as f32));
                     p.rect_filled(r, 0.0, if st.invert { Color32::from_rgb(235, 225, 200) } else { Color32::BLACK });
                 }
-                ui.label(RichText::new(format!("{} modules · {} rectangles · {} × {} {}", if st.kind.is_2d() { format!("{}×{}", m.w, m.h) } else { m.w.to_string() }, lines.len(), fmt_num(u.round(b.width())), fmt_num(u.round(b.height())), u.suffix())).size(11.0));
-                add = ui.add(egui::Button::new(RichText::new("Add to project").strong()).fill(ACCENT.gamma_multiply(0.8))).clicked();
+                ui.label(RichText::new(tf!("{0} modules · {1} rectangles · {2} × {3} {4}", 0 = if st.kind.is_2d() { format!("{}×{}", m.w, m.h) } else { m.w.to_string() }, 1 = lines.len(), 2 = fmt_num(u.round(b.width())), 3 = fmt_num(u.round(b.height())), 4 = u.suffix())).size(11.0));
+                add = ui.add(egui::Button::new(RichText::new(tr("Add to project")).strong()).fill(ACCENT.gamma_multiply(0.8))).clicked();
             }
             Err(e) => {
                 ui.label(RichText::new(e).color(Color32::from_rgb(235, 90, 80)));
@@ -1446,95 +1472,95 @@ fn nest(ctx: &Context, app: &mut App) {
     let progress = app.nest_job.as_ref().map(|j| (j.progress(), j.stopping()));
     let stale = app.nest_result.as_ref().map(|(_, rev)| *rev != app.rev).unwrap_or(false);
     let n_sel = app.sel.len();
-    egui::Window::new("Nest").open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(440.0).show(ctx, |ui| {
-        ui.label(RichText::new("Select the shapes to nest. To nest into another shape (an offcut, or a rectangle you drew), select it last and choose \u{201c}Last selected shape\u{201d}.").size(11.5).weak());
+    egui::Window::new(tr("Nest")).open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(440.0).show(ctx, |ui| {
+        ui.label(RichText::new(tr("Select the shapes to nest. To nest into another shape (an offcut, or a rectangle you drew), select it last and choose \u{201c}Last selected shape\u{201d}.")).size(11.5).weak());
         let s = &mut app.settings.nest;
         egui::Grid::new("nest").num_columns(2).spacing(vec2(12.0, 8.0)).show(ui, |ui| {
-            ui.label("Sheet");
+            ui.label(tr("Sheet"));
             ui.horizontal(|ui| {
-                save |= ui.selectable_value(&mut s.sheet, SheetChoice::WorkArea, "Work area").changed();
-                save |= ui.selectable_value(&mut s.sheet, SheetChoice::LastSelected, "Last selected shape").on_hover_text("It stays where it is; its holes are avoided").changed();
+                save |= ui.selectable_value(&mut s.sheet, SheetChoice::WorkArea, tr("Work area")).changed();
+                save |= ui.selectable_value(&mut s.sheet, SheetChoice::LastSelected, tr("Last selected shape")).on_hover_text(tr("It stays where it is; its holes are avoided")).changed();
             });
             ui.end_row();
-            ui.label("Spacing");
-            save |= ui.add(u.len(&mut s.spacing, 0.0, 100.0, 0.1)).on_hover_text("The smallest gap between two parts").changed();
+            ui.label(tr("Spacing"));
+            save |= ui.add(u.len(&mut s.spacing, 0.0, 100.0, 0.1)).on_hover_text(tr("The smallest gap between two parts")).changed();
             ui.end_row();
-            ui.label("Margin");
-            save |= ui.add(u.len(&mut s.margin, 0.0, 100.0, 0.1)).on_hover_text("The smallest gap from the sheet's edge").changed();
+            ui.label(tr("Margin"));
+            save |= ui.add(u.len(&mut s.margin, 0.0, 100.0, 0.1)).on_hover_text(tr("The smallest gap from the sheet's edge")).changed();
             ui.end_row();
-            ui.label("Rotations");
+            ui.label(tr("Rotations"));
             ui.horizontal(|ui| {
-                save |= ui.selectable_value(&mut s.rotations, Rotations::None, "None").changed();
-                save |= ui.selectable_value(&mut s.rotations, Rotations::Quarter, "90° steps").changed();
-                save |= ui.selectable_value(&mut s.rotations, Rotations::Every, "Every").changed();
+                save |= ui.selectable_value(&mut s.rotations, Rotations::None, tr("None")).changed();
+                save |= ui.selectable_value(&mut s.rotations, Rotations::Quarter, tr("90° steps")).changed();
+                save |= ui.selectable_value(&mut s.rotations, Rotations::Every, tr("Every")).changed();
                 if s.rotations == Rotations::Every {
                     save |= ui.add(crate::settings::num(&mut s.step).range(1.0..=180.0).suffix("°")).changed();
                 }
             });
             ui.end_row();
-            ui.label("Mirroring");
-            save |= ui.checkbox(&mut s.mirror, "Allowed").on_hover_text("Parts may be flipped over (not for engraving one side only!)").changed();
+            ui.label(tr("Mirroring"));
+            save |= ui.checkbox(&mut s.mirror, tr("Allowed")).on_hover_text(tr("Parts may be flipped over (not for engraving one side only!)")).changed();
             ui.end_row();
-            ui.label("Holes");
-            save |= ui.checkbox(&mut s.in_holes, "Small parts may go inside bigger parts' holes").changed();
+            ui.label(tr("Holes"));
+            save |= ui.checkbox(&mut s.in_holes, tr("Small parts may go inside bigger parts' holes")).changed();
             ui.end_row();
-            ui.label("Copies");
+            ui.label(tr("Copies"));
             ui.horizontal(|ui| {
-                save |= ui.add_enabled(!s.fill, crate::settings::num(&mut s.copies).range(1..=500)).on_hover_text("How many of each selected part").changed();
-                save |= ui.checkbox(&mut s.fill, "Fill the sheet with as many as fit").changed();
+                save |= ui.add_enabled(!s.fill, crate::settings::num(&mut s.copies).range(1..=500)).on_hover_text(tr("How many of each selected part")).changed();
+                save |= ui.checkbox(&mut s.fill, tr("Fill the sheet with as many as fit")).changed();
             });
             ui.end_row();
-            ui.label("Precision");
+            ui.label(tr("Precision"));
             ui.horizontal(|ui| {
-                save |= ui.selectable_value(&mut s.fine, false, "Normal").changed();
-                save |= ui.selectable_value(&mut s.fine, true, "Fine").on_hover_text("Tighter, slower").changed();
+                save |= ui.selectable_value(&mut s.fine, false, tr("Normal")).changed();
+                save |= ui.selectable_value(&mut s.fine, true, tr("Fine")).on_hover_text(tr("Tighter, slower")).changed();
             });
             ui.end_row();
-            ui.label("Time limit");
-            save |= ui.add(crate::settings::num(&mut s.time_limit).range(0.0..=600.0).speed(0.5).suffix(" s")).on_hover_text("Other orders are tried until then; the best layout is kept").changed();
+            ui.label(tr("Time limit"));
+            save |= ui.add(crate::settings::num(&mut s.time_limit).range(0.0..=600.0).speed(0.5).suffix(" s")).on_hover_text(tr("Other orders are tried until then; the best layout is kept")).changed();
             ui.end_row();
         });
         if s.variant_count() > crate::nest::MANY_VARIANTS {
-            ui.colored_label(Color32::from_rgb(230, 150, 60), format!("Each part is tried {} ways: nesting will be slow. Larger rotation steps (or no mirroring) are much quicker.", s.variant_count()));
+            ui.colored_label(Color32::from_rgb(230, 150, 60), tf!("Each part is tried {0} ways: nesting will be slow. Larger rotation steps (or no mirroring) are much quicker.", 0 = s.variant_count()));
         }
         ui.separator();
         if running {
             ui.horizontal(|ui| {
                 let (p, stopping) = progress.unwrap_or_default();
                 let (frac, text) = if stopping {
-                    (1.0, "Stopping…".to_string())
+                    (1.0, tr("Stopping…").to_string())
                 } else if let Some(k) = p.preparing {
-                    (k as f32 / 1000.0, "Preparing the shapes…".to_string())
+                    (k as f32 / 1000.0, tr("Preparing the shapes…").to_string())
                 } else if app.settings.nest.fill {
-                    (1.0, format!("Filling · {} layout(s) tried", p.attempts))
+                    (1.0, tf!("Filling · {0} layout(s) tried", 0 = p.attempts))
                 } else {
-                    (p.placed as f32 / 1000.0, format!("Layout {} · {}% of the parts placed", p.attempts + 1, p.placed / 10))
+                    (p.placed as f32 / 1000.0, tf!("Layout {0} · {1}% of the parts placed", 0 = p.attempts + 1, 1 = p.placed / 10))
                 };
                 ui.add(egui::ProgressBar::new(frac).desired_width(280.0).text(text));
-                stop = ui.add_enabled(!stopping, egui::Button::new("Stop")).on_hover_text("Keep the best layout so far").clicked();
+                stop = ui.add_enabled(!stopping, egui::Button::new(tr("Stop"))).on_hover_text(tr("Keep the best layout so far")).clicked();
             });
         } else {
             ui.horizontal(|ui| {
-                start = ui.add_enabled(n_sel > 0, egui::Button::new(RichText::new("Nest").strong())).on_disabled_hover_text("Select the shapes to nest first").clicked();
-                ui.label(RichText::new(format!("{n_sel} shape(s) selected")).weak());
+                start = ui.add_enabled(n_sel > 0, egui::Button::new(RichText::new(tr("Nest")).strong())).on_disabled_hover_text(tr("Select the shapes to nest first")).clicked();
+                ui.label(RichText::new(tf!("{n_sel} shape(s) selected", n_sel = n_sel)).weak());
             });
         }
         if let Some((r, _)) = &app.nest_result {
-            let mut text = format!("{} part(s) placed · {:.0}% of the sheet used · best of {} layout(s)", r.placed.len(), r.usage(), r.attempts);
+            let mut text = tf!("{0} part(s) placed · {1}% of the sheet used · best of {2} layout(s)", 0 = r.placed.len(), 1 = format_args!("{:.0}", r.usage()), 2 = r.attempts);
             if r.not_placed > 0 {
-                text.push_str(&format!(" · {} didn't fit", r.not_placed));
+                text.push_str(&tf!(" · {0} didn't fit", 0 = r.not_placed));
             }
             ui.label(RichText::new(text).strong());
             if r.partial {
-                ui.colored_label(Color32::from_rgb(230, 150, 60), "Time ran out before a whole layout was finished: this one is part-done. Allow more time, larger rotation steps or Normal precision.");
+                ui.colored_label(Color32::from_rgb(230, 150, 60), tr("Time ran out before a whole layout was finished: this one is part-done. Allow more time, larger rotation steps or Normal precision."));
             }
             if stale {
-                ui.colored_label(Color32::from_rgb(230, 150, 60), "The design changed since: nest again.");
+                ui.colored_label(Color32::from_rgb(230, 150, 60), tr("The design changed since: nest again."));
             }
-            ui.label(RichText::new("The new positions are shown on the canvas.").size(11.0).weak());
+            ui.label(RichText::new(tr("The new positions are shown on the canvas.")).size(11.0).weak());
             ui.horizontal(|ui| {
-                apply = ui.add_enabled(!stale && !r.placed.is_empty(), egui::Button::new("Apply")).clicked();
-                cancel = ui.button("Cancel").clicked();
+                apply = ui.add_enabled(!stale && !r.placed.is_empty(), egui::Button::new(tr("Apply"))).clicked();
+                cancel = ui.button(tr("Cancel")).clicked();
             });
         }
     });
@@ -1562,7 +1588,7 @@ fn nest(ctx: &Context, app: &mut App) {
             let sel = crate::nest::apply(&mut app.doc, &r);
             app.sel = sel;
             app.touch();
-            app.toast(format!("Nested {} part(s)", r.placed.len()), now);
+            app.toast(tf!("Nested {0} part(s)", 0 = r.placed.len()), now);
         }
     }
     if cancel {
@@ -1589,57 +1615,57 @@ fn rotary(ctx: &Context, app: &mut App) {
     let galvo = app.settings.device.controller == crate::gcode::Controller::EzCad2;
     let gcode = app.settings.device.controller.family() == crate::gcode::Family::GCode;
     let warnings = crate::rotary::warnings(&app.doc, &app.settings.device.rotary, app.settings.units);
-    egui::Window::new("Rotary").open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(460.0).show(ctx, |ui| {
+    egui::Window::new(tr("Rotary")).open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(460.0).show(ctx, |ui| {
         let r = &mut app.settings.device.rotary;
-        save |= ui.checkbox(&mut r.enabled, RichText::new("Use the rotary for jobs").strong()).changed();
+        save |= ui.checkbox(&mut r.enabled, RichText::new(tr("Use the rotary for jobs")).strong()).changed();
         if galvo {
-            ui.colored_label(Color32::from_rgb(230, 150, 60), "Galvo rotaries aren't supported yet; this setting is ignored for galvo lasers.");
+            ui.colored_label(Color32::from_rgb(230, 150, 60), tr("Galvo rotaries aren't supported yet; this setting is ignored for galvo lasers."));
         }
-        ui.label(RichText::new("Draw the design flat, as if the object's surface were unrolled: its height is the distance around the object.").size(11.5).weak());
+        ui.label(RichText::new(tr("Draw the design flat, as if the object's surface were unrolled: its height is the distance around the object.")).size(11.5).weak());
         egui::Grid::new("rotary").num_columns(2).spacing(vec2(12.0, 8.0)).show(ui, |ui| {
-            ui.label("Type");
+            ui.label(tr("Type"));
             ui.horizontal(|ui| {
-                save |= ui.selectable_value(&mut r.kind, RotaryKind::Roller, "Roller").on_hover_text("The object rests on turning rollers").changed();
-                save |= ui.selectable_value(&mut r.kind, RotaryKind::Chuck, "Chuck").on_hover_text("The object is held in a chuck that turns").changed();
+                save |= ui.selectable_value(&mut r.kind, RotaryKind::Roller, tr("Roller")).on_hover_text(tr("The object rests on turning rollers")).changed();
+                save |= ui.selectable_value(&mut r.kind, RotaryKind::Chuck, tr("Chuck")).on_hover_text(tr("The object is held in a chuck that turns")).changed();
             });
             ui.end_row();
-            ui.label("Connected as");
+            ui.label(tr("Connected as"));
             ui.horizontal(|ui| {
-                save |= ui.selectable_value(&mut r.axis, RotaryAxis::Y, "Y axis").on_hover_text("Plugged in instead of the Y motor (most diode, GRBL and K40 setups)").changed();
-                save |= ui.add_enabled(gcode, egui::Button::selectable(r.axis == RotaryAxis::A, "A axis")).on_hover_text("A fourth axis: the G-code says A instead of Y (G-code controllers only)").clicked().then(|| r.axis = RotaryAxis::A).is_some();
+                save |= ui.selectable_value(&mut r.axis, RotaryAxis::Y, tr("Y axis")).on_hover_text(tr("Plugged in instead of the Y motor (most diode, GRBL and K40 setups)")).changed();
+                save |= ui.add_enabled(gcode, egui::Button::selectable(r.axis == RotaryAxis::A, tr("A axis"))).on_hover_text(tr("A fourth axis: the G-code says A instead of Y (G-code controllers only)")).clicked().then(|| r.axis = RotaryAxis::A).is_some();
             });
             ui.end_row();
-            ui.label("Travel per turn");
+            ui.label(tr("Travel per turn"));
             // a Y axis moves in mm (shown in the chosen units); an A axis in its own units
             let field = if r.axis == RotaryAxis::A {
-                crate::settings::num(&mut r.units_per_turn).range(0.1..=100000.0).speed(0.5).suffix(" units")
+                crate::settings::num(&mut r.units_per_turn).range(0.1..=100000.0).speed(0.5).suffix(tr(" units"))
             } else {
                 u.len(&mut r.units_per_turn, 0.1, 100000.0, 0.5)
             };
             save |= ui
                 .add(field)
-                .on_hover_text("How far the axis moves for one full turn of the roller or chuck. Mark it, jog until it has turned exactly once, and read the distance (an A axis set up in degrees: 360)")
+                .on_hover_text(tr("How far the axis moves for one full turn of the roller or chuck. Mark it, jog until it has turned exactly once, and read the distance (an A axis set up in degrees: 360)"))
                 .changed();
             ui.end_row();
             if r.kind == RotaryKind::Roller {
-                ui.label("Roller diameter");
-                save |= ui.add(u.len(&mut r.roller_diameter, 1.0, 500.0, 0.1)).on_hover_text("The roller that drives the object").changed();
+                ui.label(tr("Roller diameter"));
+                save |= ui.add(u.len(&mut r.roller_diameter, 1.0, 500.0, 0.1)).on_hover_text(tr("The roller that drives the object")).changed();
                 ui.end_row();
             }
-            ui.label("Object diameter");
+            ui.label(tr("Object diameter"));
             save |= ui.add(u.len(&mut r.object_diameter, 1.0, 2000.0, 0.1)).changed();
             ui.end_row();
-            ui.label("Around the object");
-            ui.label(format!("{} {} (the tallest the design can be)", fmt_num(u.round(r.circumference())), u.suffix()));
+            ui.label(tr("Around the object"));
+            ui.label(tf!("{0} {1} (the tallest the design can be)", 0 = fmt_num(u.round(r.circumference())), 1 = u.suffix()));
             ui.end_row();
-            ui.label("Direction");
-            save |= ui.checkbox(&mut r.reverse, "Turn the other way").on_hover_text("If burns come out upside down").changed();
+            ui.label(tr("Direction"));
+            save |= ui.checkbox(&mut r.reverse, tr("Turn the other way")).on_hover_text(tr("If burns come out upside down")).changed();
             ui.end_row();
         });
         for w in &warnings {
             ui.colored_label(Color32::from_rgb(230, 150, 60), w);
         }
-        ui.label(RichText::new("Frame checks the area first. The rotary turns about the middle of the design: put the laser over the middle of where you want it on the object. This is new and untested on real rotaries: try a cheap object first.").size(11.0).weak());
+        ui.label(RichText::new(tr("Frame checks the area first. The rotary turns about the middle of the design: put the laser over the middle of where you want it on the object. This is new and untested on real rotaries: try a cheap object first.")).size(11.0).weak());
     });
     if save {
         let now = ctx.input(|i| i.time);
@@ -1655,75 +1681,75 @@ fn about_ui(ui: &mut egui::Ui, app: &mut App) -> bool {
     use crate::update::{self, State};
     let mut save = false;
     let kind = update::detect();
-    ui.label(RichText::new("About BurnCraft").strong());
-    ui.label(format!("Version {} · {} · {} {}", update::CURRENT, kind.label(), std::env::consts::OS, std::env::consts::ARCH));
+    ui.label(RichText::new(tr("About BurnCraft")).strong());
+    ui.label(tf!("Version {0} · {1} · {2} {3}", 0 = update::CURRENT, 1 = kind.label(), 2 = std::env::consts::OS, 3 = std::env::consts::ARCH));
     #[cfg(target_arch = "wasm32")]
     {
         let _ = (&mut save, &app);
-        ui.label(RichText::new("The browser version is always the newest one: reload the page to get updates.").size(11.0).weak());
+        ui.label(RichText::new(tr("The browser version is always the newest one: reload the page to get updates.")).size(11.0).weak());
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
         let st = app.update.lock().map(|s| s.clone()).unwrap_or(State::Idle);
         let busy = matches!(st, State::Checking | State::Downloading { .. });
         ui.horizontal(|ui| {
-            if ui.add_enabled(!busy, egui::Button::new("Check for updates")).on_hover_text("Ask GitHub whether there's a newer version").clicked() {
+            if ui.add_enabled(!busy, egui::Button::new(tr("Check for updates"))).on_hover_text(tr("Ask GitHub whether there's a newer version")).clicked() {
                 update::net::check(app.update.clone());
             }
-            save |= ui.checkbox(&mut app.settings.check_updates, "Check when BurnCraft starts").on_hover_text("Only BurnCraft's release list on GitHub is asked; nothing about you is sent").changed();
+            save |= ui.checkbox(&mut app.settings.check_updates, tr("Check when BurnCraft starts")).on_hover_text(tr("Only BurnCraft's release list on GitHub is asked; nothing about you is sent")).changed();
         });
         let now = ui.input(|i| i.time);
         match st {
             State::Idle => {}
             State::Checking => {
-                ui.label("Checking GitHub…");
+                ui.label(tr("Checking GitHub…"));
             }
             State::UpToDate(tag) => {
-                ui.label(format!("You have the newest version ({}).", tag.trim_start_matches('v')));
+                ui.label(tf!("You have the newest version ({0}).", 0 = tag.trim_start_matches('v')));
             }
             State::Available { release, asset } => {
-                ui.label(RichText::new(format!("BurnCraft {} is available.", release.tag.trim_start_matches('v'))).color(ACCENT).strong());
+                ui.label(RichText::new(tf!("BurnCraft {0} is available.", 0 = release.tag.trim_start_matches('v'))).color(ACCENT).strong());
                 ui.horizontal_wrapped(|ui| {
                     match &asset {
                         Some(a) => {
-                            if ui.button(format!("Download {} ({:.1} MB)", a.name, a.size as f64 / 1_048_576.0)).on_hover_text("The same kind of file and processor as this copy").clicked() {
+                            if ui.button(tf!("Download {0} ({1} MB)", 0 = a.name, 1 = format_args!("{:.1}", a.size as f64 / 1_048_576.0))).on_hover_text(tr("The same kind of file and processor as this copy")).clicked() {
                                 update::net::download(app.update.clone(), a.clone());
                             }
                         }
                         None => {
-                            ui.label(RichText::new(format!("This release has no {} for {}; download another kind from the release page.", kind.label(), std::env::consts::ARCH)).weak());
+                            ui.label(RichText::new(tf!("This release has no {0} for {1}; download another kind from the release page.", 0 = kind.label(), 1 = std::env::consts::ARCH)).weak());
                         }
                     }
-                    if ui.link("What's new / all downloads").clicked() {
+                    if ui.link(tr("What's new / all downloads")).clicked() {
                         if let Err(e) = update::net::open(&release.page) {
-                            app.error(format!("Couldn't open the browser: {e}"), now);
+                            app.error(tf!("Couldn't open the browser: {e}", e = e), now);
                         }
                     }
                 });
             }
             State::Downloading { asset, done } => {
                 let f = if asset.size > 0 { done as f32 / asset.size as f32 } else { 0.0 };
-                ui.add(egui::ProgressBar::new(f).text(format!("Downloading {} — {:.1} MB", asset.name, done as f64 / 1_048_576.0)));
+                ui.add(egui::ProgressBar::new(f).text(tf!("Downloading {0} — {1} MB", 0 = asset.name, 1 = format_args!("{:.1}", done as f64 / 1_048_576.0))));
             }
             State::Downloaded(path) => {
-                ui.label(format!("Saved to {}", path.display()));
+                ui.label(tf!("Saved to {0}", 0 = path.display()));
                 ui.horizontal(|ui| {
-                    if kind.installs() && ui.button("Install").on_hover_text("Opens it with your system's installer; close BurnCraft when asked").clicked() {
+                    if kind.installs() && ui.button(tr("Install")).on_hover_text(tr("Opens it with your system's installer; close BurnCraft when asked")).clicked() {
                         if let Err(e) = update::net::open(&path.to_string_lossy()) {
-                            app.error(format!("Couldn't open the installer: {e}"), now);
+                            app.error(tf!("Couldn't open the installer: {e}", e = e), now);
                         }
                     }
-                    if ui.button("Show in folder").clicked() {
+                    if ui.button(tr("Show in folder")).clicked() {
                         let dir = path.parent().map(|d| d.to_string_lossy().to_string()).unwrap_or_default();
                         let _ = update::net::open(&dir);
                     }
                 });
                 if !kind.installs() {
-                    ui.label(RichText::new("Unpack it in place of this copy (close BurnCraft first). Your settings are kept.").size(11.0).weak());
+                    ui.label(RichText::new(tr("Unpack it in place of this copy (close BurnCraft first). Your settings are kept.")).size(11.0).weak());
                 }
             }
             State::Failed(e) => {
-                ui.colored_label(Color32::from_rgb(230, 90, 80), format!("Update check: {e}"));
+                ui.colored_label(Color32::from_rgb(230, 90, 80), tf!("Update check: {e}", e = e));
             }
         }
     }
@@ -1740,24 +1766,24 @@ fn vartext(ctx: &Context, app: &mut App) {
     let mut load = false;
     let mut insert: Option<String> = None;
     let now = ctx.input(|i| i.time);
-    egui::Window::new("Variable Text").open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(540.0).show(ctx, |ui| {
-        ui.label(RichText::new("Text shapes with \u{201c}Variable text\u{201d} ticked (in Properties) fill in their placeholders from the current row.").size(12.0));
+    egui::Window::new(tr("Variable Text")).open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(540.0).show(ctx, |ui| {
+        ui.label(RichText::new(tr("Text shapes with \u{201c}Variable text\u{201d} ticked (in Properties) fill in their placeholders from the current row.")).size(12.0));
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            load = ui.button("Load .csv / .txt…").clicked();
+            load = ui.button(tr("Load .csv / .txt…")).clicked();
             let v = &app.doc.vartext;
-            ui.label(if v.file.is_empty() { "No file loaded".to_string() } else { format!("{} · {} row(s)", v.file, v.rows.len()) });
+            ui.label(if v.file.is_empty() { tr("No file loaded").to_string() } else { tf!("{0} · {1} row(s)", 0 = v.file, 1 = v.rows.len()) });
         });
         let mut hh = app.doc.vartext.has_headers;
-        if ui.checkbox(&mut hh, "First row of a .csv holds the column names").changed() {
+        if ui.checkbox(&mut hh, tr("First row of a .csv holds the column names")).changed() {
             app.doc.vartext.set_has_headers(hh);
             changed = true;
         }
         let v = &mut app.doc.vartext;
         let n = v.rows.len();
         ui.horizontal(|ui| {
-            ui.label("Row");
-            if ui.add_enabled(v.row > 0, egui::Button::new("Previous")).clicked() {
+            ui.label(tr("Row"));
+            if ui.add_enabled(v.row > 0, egui::Button::new(tr("Previous"))).clicked() {
                 v.row -= 1;
                 changed = true;
             }
@@ -1766,8 +1792,8 @@ fn vartext(ctx: &Context, app: &mut App) {
                 v.row = r.saturating_sub(1).min(n.saturating_sub(1));
                 changed = true;
             }
-            ui.label(format!("of {n}"));
-            if ui.add_enabled(v.row + 1 < n, egui::Button::new("Next")).clicked() {
+            ui.label(tf!("of {n}", n = n));
+            if ui.add_enabled(v.row + 1 < n, egui::Button::new(tr("Next"))).clicked() {
                 v.row += 1;
                 changed = true;
             }
@@ -1802,19 +1828,19 @@ fn vartext(ctx: &Context, app: &mut App) {
         }
         ui.separator();
         ui.horizontal(|ui| {
-            ui.label("Serial number");
+            ui.label(tr("Serial number"));
             changed |= ui.add(crate::settings::num(&mut v.serial)).changed();
-            ui.label("step");
+            ui.label(tr("step"));
             changed |= ui.add(crate::settings::num(&mut v.serial_step)).changed();
-            ui.label("digits");
-            changed |= ui.add(crate::settings::num(&mut v.serial_digits).range(0..=12)).on_hover_text("Pad with zeros, e.g. 4 → 0007").changed();
+            ui.label(tr("digits"));
+            changed |= ui.add(crate::settings::num(&mut v.serial_digits).range(0..=12)).on_hover_text(tr("Pad with zeros, e.g. 4 → 0007")).changed();
         });
-        changed |= ui.checkbox(&mut v.advance, "Move to the next row and serial number after each job is started").changed();
+        changed |= ui.checkbox(&mut v.advance, tr("Move to the next row and serial number after each job is started")).changed();
         ui.separator();
-        ui.label(RichText::new("Placeholders").strong());
-        ui.label(RichText::new("%0, %1, … a column of the current row · {Column name} · {serial} · {row} · {date} · {time} · %% for a plain %").size(11.5).weak());
+        ui.label(RichText::new(tr("Placeholders")).strong());
+        ui.label(RichText::new(tr("%0, %1, … a column of the current row · {Column name} · {serial} · {row} · {date} · {time} · %% for a plain %")).size(11.5).weak());
         ui.horizontal_wrapped(|ui| {
-            ui.label("Add to the selected text:");
+            ui.label(tr("Add to the selected text:"));
             let mut chips: Vec<String> = (0..cols).map(|c| v.headers.get(c).filter(|h| !h.trim().is_empty()).map(|h| format!("{{{h}}}")).unwrap_or(format!("%{c}"))).collect();
             chips.extend(["{serial}".to_string(), "{date}".to_string()]);
             for c in chips {
@@ -1830,18 +1856,18 @@ fn vartext(ctx: &Context, app: &mut App) {
         });
         match sel_text {
             Some((t, true)) => {
-                ui.label(format!("Selected text now reads: {}", app.doc.vartext.resolve(&t)));
+                ui.label(tf!("Selected text now reads: {0}", 0 = app.doc.vartext.resolve(&t)));
             }
             Some((_, false)) => {
-                ui.label(RichText::new("The selected text isn't variable yet; adding a placeholder ticks \u{201c}Variable text\u{201d} for it.").weak());
+                ui.label(RichText::new(tr("The selected text isn't variable yet; adding a placeholder ticks \u{201c}Variable text\u{201d} for it.")).weak());
             }
             None => {
-                ui.label(RichText::new("Select a text shape to add placeholders to it.").weak());
+                ui.label(RichText::new(tr("Select a text shape to add placeholders to it.")).weak());
             }
         }
     });
     if load {
-        app.pick_file(crate::app::Pick::VarText, "Rows for variable text", &["csv", "txt"], now);
+        app.pick_file(crate::app::Pick::VarText, tr("Rows for variable text"), &["csv", "txt"], now);
     }
     if let Some(chip) = insert {
         if let Some(&i) = app.sel.first() {
@@ -1877,39 +1903,39 @@ fn camera(ctx: &Context, app: &mut App) {
     let mut photo = false;
     let now = ctx.input(|i| i.time);
     let (bw, bh) = (app.settings.device.width, app.settings.device.height);
-    egui::Window::new("Camera").open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(580.0).show(ctx, |ui| {
+    egui::Window::new(tr("Camera")).open(&mut open).vscroll(true).max_height(fit_h(ctx)).max_width(fit_w(ctx)).default_width(580.0).show(ctx, |ui| {
         ui.horizontal_wrapped(|ui| {
-            ui.label("Source");
+            ui.label(tr("Source"));
             #[cfg(not(target_arch = "wasm32"))]
             for dev in crate::camera::usb_cameras() {
                 let src = format!("usb:{dev}");
-                if ui.selectable_label(app.settings.camera.source == src, &dev).on_hover_text("USB camera").clicked() {
+                if ui.selectable_label(app.settings.camera.source == src, &dev).on_hover_text(tr("USB camera")).clicked() {
                     start = Some(src);
                 }
             }
-            if ui.button("Photo…").on_hover_text("Use a photo of the bed (taken from where the camera would be)").clicked() {
+            if ui.button(tr("Photo…")).on_hover_text(tr("Use a photo of the bed (taken from where the camera would be)")).clicked() {
                 photo = true;
             }
         });
         #[cfg(not(target_arch = "wasm32"))]
         ui.horizontal(|ui| {
-            ui.label("Network camera");
-            ui.add(egui::TextEdit::singleline(&mut app.settings.camera.url).hint_text("http://192.168.1.50/snapshot.jpg").desired_width(280.0))
-                .on_hover_text("The address of a still picture (JPEG) from an IP camera or a phone camera app");
-            if ui.button("Connect").clicked() && !app.settings.camera.url.trim().is_empty() {
+            ui.label(tr("Network camera"));
+            ui.add(egui::TextEdit::singleline(&mut app.settings.camera.url).hint_text(tr("http://192.168.1.50/snapshot.jpg")).desired_width(280.0))
+                .on_hover_text(tr("The address of a still picture (JPEG) from an IP camera or a phone camera app"));
+            if ui.button(tr("Connect")).clicked() && !app.settings.camera.url.trim().is_empty() {
                 start = Some(format!("url:{}", app.settings.camera.url.trim()));
             }
         });
         #[cfg(not(target_arch = "wasm32"))]
         ui.horizontal(|ui| {
             if app.camera.is_some() {
-                ui.label(RichText::new(format!("Live: {}", app.settings.camera.source.trim_start_matches("usb:").trim_start_matches("url:"))).color(ACCENT));
-                if ui.button("Stop").clicked() {
+                ui.label(RichText::new(tf!("Live: {0}", 0 = app.settings.camera.source.trim_start_matches("usb:").trim_start_matches("url:"))).color(ACCENT));
+                if ui.button(tr("Stop")).clicked() {
                     app.camera = None;
                 }
             }
             if app.settings.camera.source.starts_with("url:") {
-                ui.label("every");
+                ui.label(tr("every"));
                 save |= ui.add(crate::settings::num(&mut app.settings.camera.interval).range(0.2..=60.0).suffix(" s")).changed();
             }
         });
@@ -1917,15 +1943,15 @@ fn camera(ctx: &Context, app: &mut App) {
             ui.colored_label(Color32::from_rgb(230, 90, 80), e);
         }
         ui.horizontal(|ui| {
-            save |= ui.checkbox(&mut app.settings.camera.show, "Show on the bed").changed();
-            ui.label("Opacity");
+            save |= ui.checkbox(&mut app.settings.camera.show, tr("Show on the bed")).changed();
+            ui.label(tr("Opacity"));
             save |= ui.add(egui::Slider::new(&mut app.settings.camera.opacity, 0.1..=1.0)).changed();
         });
         ui.horizontal(|ui| {
-            ui.label("Lens bend");
+            ui.label(tr("Lens bend"));
             save |= ui
                 .add(egui::Slider::new(&mut app.settings.camera.bend, -0.5..=0.5).step_by(0.01))
-                .on_hover_text("Straighten a fish-eye (barrel) picture: lower it below 0 until the bed's straight edges look straight on the canvas; raise it above 0 for pincushion")
+                .on_hover_text(tr("Straighten a fish-eye (barrel) picture: lower it below 0 until the bed's straight edges look straight on the canvas; raise it above 0 for pincushion"))
                 .changed();
         });
         ui.separator();
@@ -1960,25 +1986,25 @@ fn camera(ctx: &Context, app: &mut App) {
                 save = true;
             }
         } else {
-            ui.label(RichText::new("No picture yet: choose a USB camera, connect a network camera, or load a photo.").weak());
+            ui.label(RichText::new(tr("No picture yet: choose a USB camera, connect a network camera, or load a photo.")).weak());
         }
-        let names = ["front-left", "front-right", "back-right", "back-left"];
+        let names = [tr("front-left"), tr("front-right"), tr("back-right"), tr("back-left")];
         ui.horizontal_wrapped(|ui| {
-            if ui.button(if app.camera_pick.is_some() { "Cancel aligning" } else { "Align: click 4 points" }).clicked() {
+            if ui.button(if app.camera_pick.is_some() { tr("Cancel aligning") } else { tr("Align: click 4 points") }).clicked() {
                 app.camera_pick = if app.camera_pick.is_some() { None } else { Some(0) };
             }
             match app.camera_pick {
                 Some(k) => {
-                    ui.label(RichText::new(format!("Click point {} in the picture: the bed's {} position below", k + 1, names[k])).color(ACCENT));
+                    ui.label(RichText::new(tf!("Click point {0} in the picture: the bed's {1} position below", 0 = k + 1, 1 = names[k])).color(ACCENT));
                 }
                 None => {
-                    ui.label(RichText::new(if app.settings.camera.aligned { "Aligned" } else { "Not aligned yet" }).weak());
+                    ui.label(RichText::new(if app.settings.camera.aligned { tr("Aligned") } else { tr("Not aligned yet") }).weak());
                 }
             }
         });
         // where the four points are on the bed
         let mut custom = app.settings.camera.bed_pts.is_some();
-        if ui.checkbox(&mut custom, "The points aren't the corners of the work area (e.g. marks burned at known positions)").changed() {
+        if ui.checkbox(&mut custom, tr("The points aren't the corners of the work area (e.g. marks burned at known positions)")).changed() {
             app.settings.camera.bed_pts = if custom { Some(app.settings.camera.bed(bw, bh).map(|q| [q.x, q.y])) } else { None };
             save = true;
         }
@@ -1994,7 +2020,7 @@ fn camera(ctx: &Context, app: &mut App) {
         }
     });
     if photo {
-        app.pick_file(crate::app::Pick::CameraPhoto, "Photo of the bed", &["jpg", "jpeg", "png", "bmp", "webp"], now);
+        app.pick_file(crate::app::Pick::CameraPhoto, tr("Photo of the bed"), &["jpg", "jpeg", "png", "bmp", "webp"], now);
     }
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(src) = start {

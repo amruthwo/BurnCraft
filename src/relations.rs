@@ -5,6 +5,7 @@
 //!
 //! Stored in the project as the root attribute `BcRelations` (JSON), which LightBurn ignores.
 
+use crate::lang::tr;
 use crate::geom::*;
 use crate::model::*;
 use serde::{Deserialize, Serialize};
@@ -57,18 +58,18 @@ impl RelKind {
         [RelKind::Horizontal, RelKind::Vertical, RelKind::Coincident, RelKind::Parallel, RelKind::Perpendicular, RelKind::Equal, RelKind::Midpoint, RelKind::Tangent, RelKind::Concentric];
     pub fn label(self) -> &'static str {
         match self {
-            RelKind::Horizontal => "Horizontal",
-            RelKind::Vertical => "Vertical",
-            RelKind::Coincident => "Coincident",
-            RelKind::Parallel => "Parallel",
-            RelKind::Perpendicular => "Perpendicular",
-            RelKind::Equal => "Equal",
-            RelKind::Midpoint => "Midpoint",
-            RelKind::Tangent => "Tangent",
-            RelKind::Concentric => "Concentric",
-            RelKind::Distance => "Length",
-            RelKind::Diameter => "Diameter",
-            RelKind::Angle => "Angle",
+            RelKind::Horizontal => tr("Horizontal"),
+            RelKind::Vertical => tr("Vertical"),
+            RelKind::Coincident => tr("Coincident"),
+            RelKind::Parallel => tr("Parallel"),
+            RelKind::Perpendicular => tr("Perpendicular"),
+            RelKind::Equal => tr("Equal"),
+            RelKind::Midpoint => tr("Midpoint"),
+            RelKind::Tangent => tr("Tangent"),
+            RelKind::Concentric => tr("Concentric"),
+            RelKind::Distance => tr("Length"),
+            RelKind::Diameter => tr("Diameter"),
+            RelKind::Angle => tr("Angle"),
         }
     }
     /// Driving dimensions are drawn by the dimension tool, not as relation tags.

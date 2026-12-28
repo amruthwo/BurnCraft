@@ -3,6 +3,7 @@
 // also camera capture, AI and MCP), so code only those use would otherwise be reported as unused there
 #![cfg_attr(not(usb_lasers), allow(dead_code, unused_imports, unused_mut))]
 
+use crate::lang::{tr, tf};
 mod actions;
 mod app;
 mod autosave;
@@ -27,6 +28,7 @@ mod icons;
 mod imaging;
 mod join;
 mod k40;
+mod lang;
 mod laser;
 #[cfg(target_arch = "wasm32")]
 mod laser_web;
@@ -96,13 +98,14 @@ fn t_is(_app: &App, name: &str) -> bool {
 impl Root {
     fn new(screenshot: Option<PathBuf>, open: Option<PathBuf>) -> Root {
         let mut app = App::new(settings::Settings::load());
+        lang::start(&app.settings.language);
         if let Some(path) = screenshot {
             app.screenshot = Some(Screenshot { path, frame: 0, requested: false, result: Arc::new(Mutex::new(None)) });
             app.doc = app::demo_document(&app.settings.device);
             app.sel = vec![1];
             // BURNCRAFT_TAB=sketch (etc.) shows another ribbon tab in the screenshot
             let tab = std::env::var("BURNCRAFT_TAB").unwrap_or_default().to_ascii_lowercase();
-            app.ribbon_tab = app::RibbonTab::ALL.into_iter().find(|t| t.label().to_ascii_lowercase() == tab).unwrap_or(app::RibbonTab::Home);
+            app.ribbon_tab = app::RibbonTab::ALL.into_iter().find(|t| lang::english(|| t.label()).to_ascii_lowercase() == tab).unwrap_or(app::RibbonTab::Home);
             app.settings.theme = settings::Theme::Dark;
             app.settings.ui_scale = 1.0;
             app.side_tab = app::SideTab::Layers;
@@ -648,7 +651,7 @@ impl eframe::App for Root {
             let now = ctx.input(|i| i.time);
             match r {
                 Ok(m) => app.toast(m, now),
-                Err(e) => app.error(format!("Ruida: {e}"), now),
+                Err(e) => app.error(tf!("Ruida: {e}", e = e), now),
             }
         } else if app.net_job.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(200));
@@ -687,7 +690,7 @@ impl eframe::App for Root {
                 update::State::Available { release, .. } if !app.update_announced => {
                     app.update_announced = true;
                     let now = ctx.input(|i| i.time);
-                    app.toast(format!("BurnCraft {} is available: Settings → About BurnCraft", release.tag.trim_start_matches('v')), now);
+                    app.toast(tf!("BurnCraft {0} is available: Settings → About BurnCraft", 0 = release.tag.trim_start_matches('v')), now);
                 }
                 update::State::Checking | update::State::Downloading { .. } => ctx.request_repaint_after(std::time::Duration::from_millis(250)),
                 _ => {}
@@ -703,7 +706,7 @@ impl eframe::App for Root {
                 let now = ctx.input(|i| i.time);
                 match r {
                     Ok(m) => app.toast(m, now),
-                    Err(e) => app.error(format!("{}: {e}", if app.settings.device.controller == gcode::Controller::K40Nano { "K40" } else { "Galvo" }), now),
+                    Err(e) => app.error(format!("{}: {e}", if app.settings.device.controller == gcode::Controller::K40Nano { "K40" } else { tr("Galvo") }), now),
                 }
             } else if app.usb_job.is_some() {
                 ctx.request_repaint_after(std::time::Duration::from_millis(200));
@@ -723,7 +726,7 @@ impl eframe::App for Root {
         // ask before closing with unsaved work
         if ctx.input(|i| i.viewport().close_requested()) && app.any_dirty() && app.screenshot.is_none() && !app.pending_quit {
             let ok = matches!(
-                crate::platform::MessageDialog::new().set_title("Quit BurnCraft?").set_description("You have unsaved changes. Quit anyway?").set_buttons(crate::platform::MessageButtons::YesNo).show(),
+                crate::platform::MessageDialog::new().set_title(tr("Quit BurnCraft?")).set_description(tr("You have unsaved changes. Quit anyway?")).set_buttons(crate::platform::MessageButtons::YesNo).show(),
                 crate::platform::MessageDialogResult::Yes
             );
             if ok {

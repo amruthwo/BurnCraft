@@ -5,6 +5,7 @@
 //! file. Alignment: click four points in the picture whose bed positions you know (by default the corners of
 //! the work area); the picture is then mapped onto the bed with a perspective transform (homography).
 
+use crate::lang::tf;
 use crate::geom::*;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
@@ -58,7 +59,7 @@ pub type Latest = Arc<Mutex<Option<Result<Frame, String>>>>;
 
 /// Decode a JPEG / PNG / … picture.
 pub fn decode(bytes: &[u8], seq: u64) -> Result<Frame, String> {
-    let img = image::load_from_memory(bytes).map_err(|e| format!("not a picture BurnCraft can read ({e})"))?.to_rgba8();
+    let img = image::load_from_memory(bytes).map_err(|e| tf!("not a picture BurnCraft can read ({e})", e = e))?.to_rgba8();
     Ok(Frame { w: img.width() as usize, h: img.height() as usize, rgba: img.into_raw(), seq })
 }
 
@@ -227,7 +228,7 @@ impl Capture {
                 #[cfg(not(target_os = "linux"))]
                 {
                     let _ = dev;
-                    put(Err("USB cameras are read directly on Linux for now; on this computer use a network camera address or a photo.".into()));
+                    put(Err(tr("USB cameras are read directly on Linux for now; on this computer use a network camera address or a photo.").into()));
                 }
             }
         });
@@ -237,7 +238,7 @@ impl Capture {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn fetch_url(url: &str) -> Result<Vec<u8>, String> {
-    let resp = ureq::get(url).call().map_err(|e| format!("couldn't reach the camera: {e}"))?;
+    let resp = ureq::get(url).call().map_err(|e| tf!("couldn't reach the camera: {e}", e = e))?;
     let mut body = resp.into_body();
     body.with_config().limit(40 * 1024 * 1024).read_to_vec().map_err(|e| e.to_string())
 }
@@ -282,6 +283,7 @@ pub fn yuyv_to_rgba(src: &[u8], w: usize, h: usize) -> Vec<u8> {
 /// Video4Linux2 capture with memory-mapped buffers: MJPEG if the camera offers it, else YUYV.
 #[cfg(target_os = "linux")]
 mod v4l2 {
+    use crate::lang::{tr, tf};
     use std::os::fd::AsRawFd;
 
     // ioctl numbers (generic Linux encoding, 64-bit struct sizes: format 208, buffer 88, requestbuffers 20)
@@ -373,7 +375,7 @@ mod v4l2 {
             assert_eq!(std::mem::size_of::<Format>(), 208);
             assert_eq!(std::mem::size_of::<Buffer>(), 88);
             assert_eq!(std::mem::size_of::<ReqBufs>(), 20);
-            let file = std::fs::OpenOptions::new().read(true).write(true).open(path).map_err(|e| format!("can't open {path}: {e}"))?;
+            let file = std::fs::OpenOptions::new().read(true).write(true).open(path).map_err(|e| tf!("can't open {path}: {e}", path = path, e = e))?;
             let fd = file.as_raw_fd();
             let mut got = None;
             for pf in [MJPG, YUYV] {
@@ -387,7 +389,7 @@ mod v4l2 {
                     break;
                 }
             }
-            let (format, w, h) = got.ok_or(format!("{path} doesn't offer MJPEG or YUYV pictures"))?;
+            let (format, w, h) = got.ok_or(tf!("{path} doesn't offer MJPEG or YUYV pictures", path = path))?;
             let mut rb = ReqBufs { count: 4, kind: CAPTURE, memory: MMAP, capabilities: 0, flags: 0 };
             ioctl(fd, VIDIOC_REQBUFS, &mut rb).map_err(|e| format!("{path}: {e}"))?;
             let mut maps = Vec::new();
@@ -399,7 +401,7 @@ mod v4l2 {
                 ioctl(fd, VIDIOC_QUERYBUF, &mut b)?;
                 let p = unsafe { libc::mmap(std::ptr::null_mut(), b.length as usize, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED, fd, b.offset as libc::off_t) };
                 if p == libc::MAP_FAILED {
-                    return Err("couldn't map the camera's buffers".into());
+                    return Err(tr("couldn't map the camera's buffers").into());
                 }
                 maps.push((p, b.length as usize));
                 ioctl(fd, VIDIOC_QBUF, &mut b)?;
@@ -414,7 +416,7 @@ mod v4l2 {
             let fd = self.file.as_raw_fd();
             let mut pfd = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
             if unsafe { libc::poll(&mut pfd, 1, 2000) } <= 0 {
-                return Err("the camera stopped sending pictures".into());
+                return Err(tr("the camera stopped sending pictures").into());
             }
             let mut b: Buffer = unsafe { std::mem::zeroed() };
             b.kind = CAPTURE;

@@ -6,6 +6,7 @@
 //! outside the file is ever read. Export writes a one-page vector PDF at real size, with curves, layer
 //! colors and pictures.
 
+use crate::lang::{tr, tf};
 use crate::geom::*;
 use crate::model::*;
 use crate::vecio::{self, Seg};
@@ -21,8 +22,8 @@ const MAX_BYTES: usize = 256 * 1024 * 1024;
 fn load(data: &[u8]) -> Result<Document, String> {
     let opts = lopdf::LoadOptions { max_decompressed_size: Some(MAX_BYTES), ..Default::default() };
     Document::load_mem_with_options(data, opts).map_err(|e| match e {
-        lopdf::Error::Decryption(_) | lopdf::Error::InvalidPassword => "This PDF is password-protected. Save an unprotected copy, then import that.".to_string(),
-        e => format!("This PDF can't be read: {e}"),
+        lopdf::Error::Decryption(_) | lopdf::Error::InvalidPassword => tr("This PDF is password-protected. Save an unprotected copy, then import that.").to_string(),
+        e => tf!("This PDF can't be read: {e}", e = e),
     })
 }
 
@@ -285,11 +286,11 @@ impl Reader<'_> {
 pub fn import(data: &[u8], page: usize, page_top: f64) -> Result<crate::svg::Imported, String> {
     let doc = load(data)?;
     let pages = doc.get_pages();
-    let Some(&page_id) = pages.get(&(page.max(1) as u32)) else { return Err(format!("This PDF has no page {page}.")) };
+    let Some(&page_id) = pages.get(&(page.max(1) as u32)) else { return Err(tf!("This PDF has no page {page}.", page = page)) };
     let mb = media_box(&doc, page_id);
     let k = PT_MM;
     let to_mm = Xform { a: k, b: 0.0, c: 0.0, d: k, e: -mb.min.x * k, f: page_top - mb.max.y * k };
-    let content = doc.get_page_content_with_limit(page_id, MAX_BYTES).map_err(|e| format!("This PDF page can't be read: {e}"))?;
+    let content = doc.get_page_content_with_limit(page_id, MAX_BYTES).map_err(|e| tf!("This PDF page can't be read: {e}", e = e))?;
     let (direct, ids) = doc.get_page_resources(page_id).map_err(|e| e.to_string())?;
     // the page's resources: the dictionary written in the page, or the first one it refers to
     let res: Dictionary = match direct {
@@ -308,16 +309,16 @@ pub fn import(data: &[u8], page: usize, page_top: f64) -> Result<crate::svg::Imp
         }
     }
     if r.ops_left == 0 {
-        out.notes.push(format!("this page repeats its drawing more than {MAX_OPS} times over, so only the first part came in"));
+        out.notes.push(tf!("this page repeats its drawing more than {MAX_OPS} times over, so only the first part came in", MAX_OPS = MAX_OPS));
     }
     if r.unread_images > 0 {
-        out.notes.push(format!("{} picture(s) in a format BurnCraft can't read were left out", r.unread_images));
+        out.notes.push(tf!("{0} picture(s) in a format BurnCraft can't read were left out", 0 = r.unread_images));
     }
     if out.paths.is_empty() && !out.images.is_empty() {
-        out.notes.push("this page has no drawn shapes, only pictures: they came in as pictures (use Trace Image to get outlines)".into());
+        out.notes.push(tr("this page has no drawn shapes, only pictures: they came in as pictures (use Trace Image to get outlines)").into());
     }
     if out.paths.is_empty() && out.images.is_empty() {
-        return Err(if out.skipped_text > 0 { "This PDF page only has text. Convert the text to outlines (curves) in the program that made it, then import it again.".into() } else { "This PDF page has no shapes or pictures BurnCraft can use.".into() });
+        return Err(if out.skipped_text > 0 { tr("This PDF page only has text. Convert the text to outlines (curves) in the program that made it, then import it again.").into() } else { tr("This PDF page has no shapes or pictures BurnCraft can use.").into() });
     }
     Ok(out)
 }

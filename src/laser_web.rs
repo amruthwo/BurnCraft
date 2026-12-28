@@ -1,6 +1,7 @@
 //! Web Serial in the browser: the same GRBL `Link` conversation, on a serial port the page opened itself.
 //! Only Chromium browsers (Chrome, Edge, Opera) have Web Serial, and only on a secure (https) page.
 
+use crate::lang::{tr, tf};
 use crate::laser::{Cmd, Event, Link};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -31,7 +32,7 @@ pub fn start() {
     spawn_local(driver());
     spawn_local(async {
         let Some(serial) = serial() else {
-            emit(Event::Line("This browser has no Web Serial, so a laser can't be connected here. Use Chrome or Edge on a computer.".into()));
+            emit(Event::Line(tr("This browser has no Web Serial, so a laser can't be connected here. Use Chrome or Edge on a computer.").into()));
             return;
         };
         if let Ok(ports) = JsFuture::from(serial.get_ports()).await {
@@ -69,13 +70,13 @@ pub fn supported() -> bool {
 /// and the browser only shows that prompt while the click still counts as a user gesture.
 pub fn choose_port() {
     let Some(serial) = serial() else {
-        emit(Event::Line("This browser has no Web Serial, so a laser can't be connected here. Use Chrome or Edge on a computer.".into()));
+        emit(Event::Line(tr("This browser has no Web Serial, so a laser can't be connected here. Use Chrome or Edge on a computer.").into()));
         return;
     };
     spawn_local(async move {
         match JsFuture::from(serial.request_port()).await {
             Ok(port) => choose(port),
-            Err(e) if !cancelled(&e) => emit(Event::Line(format!("Could not use that serial port: {}", text(&e)))),
+            Err(e) if !cancelled(&e) => emit(Event::Line(tf!("Could not use that serial port: {0}", 0 = text(&e)))),
             Err(_) => {}
         }
     });
@@ -85,7 +86,7 @@ fn choose(port: SerialPort) {
     let label = label(&port);
     LABEL.with(|l| *l.borrow_mut() = label.clone());
     CHOSEN.with(|c| *c.borrow_mut() = Some(port));
-    emit(Event::Line(format!("Serial port: {label}. Press Connect.")));
+    emit(Event::Line(tf!("Serial port: {label}. Press Connect.", label = label)));
 }
 
 /// One open port: GRBL lines go out through the writer, `reader` is where the answers come from.
@@ -124,7 +125,7 @@ async fn driver() {
                 Cmd::Disconnect => {
                     close(&mut open, &mut waiting).await;
                     link.clear();
-                    emit(Event::Disconnected("Disconnected".into()));
+                    emit(Event::Disconnected(tr("Disconnected").into()));
                 }
                 Cmd::Send(lines) => link.queue(lines),
                 Cmd::SendNow(lines) => link.send_now(lines),
@@ -150,7 +151,7 @@ async fn driver() {
         }
         if lost {
             close(&mut open, &mut waiting).await;
-            emit(Event::Disconnected("Connection lost: the laser was unplugged, switched off, or another program took the port.".into()));
+            emit(Event::Disconnected(tr("Connection lost: the laser was unplugged, switched off, or another program took the port.").into()));
         }
         // wait for the laser's next bytes (an object, `{done, value}`), or the tick: no timer in the data path
         let tick = timer(if open.is_some() { 250 } else { 500 });
@@ -170,7 +171,7 @@ async fn driver() {
                 waiting = None;
                 if field(&v, "done").as_bool().unwrap_or(false) {
                     close(&mut open, &mut waiting).await;
-                    emit(Event::Disconnected("The serial port was closed.".into()));
+                    emit(Event::Disconnected(tr("The serial port was closed.").into()));
                 } else {
                     let value = field(&v, "value");
                     if !value.is_null() && !value.is_undefined() {
@@ -181,7 +182,7 @@ async fn driver() {
             Ok(_) => {} // the tick: nothing arrived from the laser
             Err(e) => {
                 close(&mut open, &mut waiting).await;
-                emit(Event::Disconnected(format!("Connection lost: {}", text(&e))));
+                emit(Event::Disconnected(tf!("Connection lost: {0}", 0 = text(&e))));
             }
         }
     }
@@ -189,18 +190,18 @@ async fn driver() {
 
 async fn open_port(baud: u32) -> Result<Open, String> {
     let Some(port) = CHOSEN.with(|c| c.borrow().clone()) else {
-        return Err("Choose the laser's serial port first: press \"Choose port…\" in the Laser panel.".into());
+        return Err(tr("Choose the laser's serial port first: press \"Choose port…\" in the Laser panel.").into());
     };
     // a port left open by a cable that was unplugged can't be opened again until it is closed
     if !port.readable().is_null() {
         let _ = JsFuture::from(port.close()).await;
     }
-    JsFuture::from(port.open(&SerialOptions::new(baud))).await.map_err(|e| format!("The browser couldn't open the port at {baud} baud: {}", text(&e)))?;
+    JsFuture::from(port.open(&SerialOptions::new(baud))).await.map_err(|e| tf!("The browser couldn't open the port at {baud} baud: {0}", baud = baud, 0 = text(&e)))?;
     // from here on a failure has to give the port back (its streams unlocked, closed), or every later Connect
     // finds it "already open" until the page is reloaded
     let Ok(reader) = port.readable().get_reader().dyn_into::<ReadableStreamDefaultReader>() else {
         let _ = JsFuture::from(port.close()).await;
-        return Err("the browser gave no reader for the serial port".to_string());
+        return Err(tr("the browser gave no reader for the serial port").to_string());
     };
     let writer = match port.writable().get_writer() {
         Ok(w) => w,
@@ -208,13 +209,13 @@ async fn open_port(baud: u32) -> Result<Open, String> {
             let _ = JsFuture::from(reader.cancel()).await;
             reader.release_lock();
             let _ = JsFuture::from(port.close()).await;
-            return Err(format!("the browser gave no writer for the serial port: {}", text(&e)));
+            return Err(tf!("the browser gave no writer for the serial port: {0}", 0 = text(&e)));
         }
     };
     let o = Open { port, writer, reader };
     if write(&o.writer, b"\r\n\r\n").await.is_err() {
         release(o).await;
-        return Err("the port didn't take the first bytes".to_string());
+        return Err(tr("the port didn't take the first bytes").to_string());
     }
     Ok(o)
 }
@@ -291,7 +292,7 @@ fn label(port: &SerialPort) -> String {
     let info = port.get_info();
     match (info.get_usb_vendor_id(), info.get_usb_product_id()) {
         (Some(v), Some(p)) => format!("USB serial {v:04x}:{p:04x}"),
-        _ => "Serial port".to_string(),
+        _ => tr("Serial port").to_string(),
     }
 }
 

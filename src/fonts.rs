@@ -3,6 +3,7 @@
 //! Text shapes keep their font as a Qt-style description like LightBurn writes it:
 //! `Family,-1,100,5,Weight,Italic,0,0,0,0` (weight 50 normal / 75 bold, italic 0/1).
 
+use crate::lang::tr;
 use ab_glyph::{FontArc, FontVec};
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -52,7 +53,7 @@ impl FontSpec {
     }
     pub fn label(&self) -> String {
         if self.family.is_empty() {
-            "Default (built-in)".into()
+            tr("Default (built-in)").into()
         } else {
             self.family.clone()
         }

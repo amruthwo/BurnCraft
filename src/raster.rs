@@ -1,6 +1,7 @@
 //! Drawing shapes into a picture (with `tiny-skia`): for PNG export and Copy as Picture. Outlines are drawn
 //! in their layer colors, shapes on fill layers are filled, and pictures are drawn as they are.
 
+use crate::lang::{tr, tf};
 use crate::geom::*;
 use crate::model::*;
 use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke, Transform};
@@ -12,14 +13,14 @@ pub const MAX_SIDE: u32 = 16000;
 /// Returns width, height and RGBA pixels (not premultiplied).
 pub fn render(shapes: &[Shape], frame: BBox, dpi: f64, white: bool, fill: &dyn Fn(usize) -> bool) -> Result<(u32, u32, Vec<u8>), String> {
     if frame.is_empty() {
-        return Err("Nothing to draw.".into());
+        return Err(tr("Nothing to draw.").into());
     }
     let s = dpi / 25.4; // pixels per mm
     let (w, h) = ((frame.width() * s).ceil().max(1.0), (frame.height() * s).ceil().max(1.0));
     if w > MAX_SIDE as f64 || h > MAX_SIDE as f64 {
-        return Err(format!("That would be a {} × {} pixel picture: lower the DPI.", w as u64, h as u64));
+        return Err(tf!("That would be a {0} × {1} pixel picture: lower the DPI.", 0 = w as u64, 1 = h as u64));
     }
-    let mut pm = Pixmap::new(w as u32, h as u32).ok_or("The picture couldn't be made.")?;
+    let mut pm = Pixmap::new(w as u32, h as u32).ok_or(tr("The picture couldn't be made."))?;
     if white {
         pm.fill(Color::WHITE);
     }

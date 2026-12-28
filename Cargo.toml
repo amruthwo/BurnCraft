@@ -22,6 +22,8 @@ base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 directories = "6"
+# the computer's language
+sys-locale = "0.3"
 geo = "0.33"
 ab_glyph = "0.2"
 fontdb = "0.24"
@@ -59,6 +61,7 @@ libc = "0.2"
 # lopdf's random numbers come from the browser
 lopdf = { version = "0.47", default-features = false, features = ["wasm_js"] }
 js-sys = "0.3"
+sys-locale = { version = "0.3", features = ["js"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = ["Window", "Navigator", "Document", "HtmlCanvasElement", "Element", "HtmlElement", "HtmlInputElement", "HtmlAnchorElement", "FileList", "File", "Blob", "BlobPropertyBag", "Url", "Storage", "Serial", "SerialPort", "SerialPortInfo", "SerialOptions", "ReadableStream", "ReadableStreamDefaultReader", "WritableStream", "WritableStreamDefaultWriter", "WakeLock", "WakeLockType", "WakeLockSentinel", "VisibilityState"] }

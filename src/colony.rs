@@ -1,6 +1,7 @@
 //! The "BurnCraft Colony": collectible tiles that record settings that worked (with the ant mark, a serial
 //! number and a QR code holding the settings themselves), and the "BurnAnt" benchmark card.
 
+use crate::lang::tr;
 use crate::geom::*;
 use crate::materials::Material;
 use crate::model::*;
@@ -118,7 +119,7 @@ pub fn date_of(days: i64) -> String {
 pub fn settings_code(m: &Material, serial: u32, date: &str) -> String {
     let f = |v: f64| fmt_num((v * 100.0).round() / 100.0);
     let mode = CutMode::from_file_name(&m.mode);
-    let mut s = format!("{} {}mm/s {}%", mode.label(), f(m.speed), f(m.max_power));
+    let mut s = format!("{} {}mm/s {}%", crate::lang::english(|| mode.label()), f(m.speed), f(m.max_power));
     if m.min_power != m.max_power && mode == CutMode::Image {
         s.push_str(&format!(" min{}%", f(m.min_power)));
     }
@@ -162,9 +163,9 @@ impl TileSize {
     pub const ALL: [TileSize; 3] = [TileSize::Card, TileSize::LargeCard, TileSize::Coin];
     pub fn label(self) -> &'static str {
         match self {
-            TileSize::Card => "Card 80 × 50 mm",
-            TileSize::LargeCard => "Large card 120 × 80 mm",
-            TileSize::Coin => "Coin 60 mm",
+            TileSize::Card => tr("Card 80 × 50 mm"),
+            TileSize::LargeCard => tr("Large card 120 × 80 mm"),
+            TileSize::Coin => tr("Coin 60 mm"),
         }
     }
 }

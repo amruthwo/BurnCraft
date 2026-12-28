@@ -1,6 +1,7 @@
 //! Envelope and mesh warps: bend shapes as if printed on a stretchy sheet. Every point is moved by where it
 //! sits in the selection's box (u across, v up, both 0..1).
 
+use crate::lang::tr;
 use crate::geom::*;
 use crate::model::*;
 
@@ -21,14 +22,14 @@ impl WarpKind {
     pub const ALL: [WarpKind; 8] = [WarpKind::Arch, WarpKind::Arc, WarpKind::Bulge, WarpKind::Wave, WarpKind::Rise, WarpKind::Fisheye, WarpKind::Perspective, WarpKind::Mesh];
     pub fn label(self) -> &'static str {
         match self {
-            WarpKind::Arch => "Arch",
-            WarpKind::Arc => "Arc",
-            WarpKind::Bulge => "Bulge",
-            WarpKind::Wave => "Wave / flag",
-            WarpKind::Rise => "Rise",
-            WarpKind::Fisheye => "Fisheye",
-            WarpKind::Perspective => "Perspective",
-            WarpKind::Mesh => "Mesh",
+            WarpKind::Arch => tr("Arch"),
+            WarpKind::Arc => tr("Arc"),
+            WarpKind::Bulge => tr("Bulge"),
+            WarpKind::Wave => tr("Wave / flag"),
+            WarpKind::Rise => tr("Rise"),
+            WarpKind::Fisheye => tr("Fisheye"),
+            WarpKind::Perspective => tr("Perspective"),
+            WarpKind::Mesh => tr("Mesh"),
         }
     }
     /// Shaped by the amount slider (and its handle); the others by moving their handles.

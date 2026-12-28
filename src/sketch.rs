@@ -1,5 +1,6 @@
 //! Sketch geometry: stars, rounded corners, arcs, fillets/chamfers, trim, circular arrays.
 
+use crate::lang::tr;
 use crate::geom::*;
 use crate::model::*;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
@@ -330,11 +331,11 @@ impl FilletKind {
     pub const ALL: [FilletKind; 5] = [FilletKind::Round, FilletKind::Conic, FilletKind::ChamferEqual, FilletKind::ChamferTwo, FilletKind::ChamferAngle];
     pub fn label(self) -> &'static str {
         match self {
-            FilletKind::Round => "Fillet — round",
-            FilletKind::Conic => "Fillet — conic",
-            FilletKind::ChamferEqual => "Chamfer — equal sides",
-            FilletKind::ChamferTwo => "Chamfer — two distances",
-            FilletKind::ChamferAngle => "Chamfer — distance + angle",
+            FilletKind::Round => tr("Fillet — round"),
+            FilletKind::Conic => tr("Fillet — conic"),
+            FilletKind::ChamferEqual => tr("Chamfer — equal sides"),
+            FilletKind::ChamferTwo => tr("Chamfer — two distances"),
+            FilletKind::ChamferAngle => tr("Chamfer — distance + angle"),
         }
     }
 }

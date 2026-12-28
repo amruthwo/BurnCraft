@@ -4,6 +4,7 @@
 //! (OpenAI, Ollama, LM Studio, llama.cpp server, OpenRouter…), or an MCP server (see `mcp.rs`).
 //! All answers are read as JSON polylines or SVG path data in image pixels.
 
+use crate::lang::{tr, tf};
 use crate::geom::*;
 use crate::settings::{AiConfig, AiProvider, McpConfig};
 use base64::Engine;
@@ -61,7 +62,7 @@ fn agent() -> ureq::Agent {
 fn anthropic(cfg: &AiConfig, instructions: &str, png: &[u8], w: u32, h: u32) -> Result<Vec<Vec<P2>>, String> {
     let key = key_for(cfg, "ANTHROPIC_API_KEY");
     if key.is_empty() {
-        return Err("Add your Anthropic API key in Settings → AI outlines (or set ANTHROPIC_API_KEY).".into());
+        return Err(tr("Add your Anthropic API key in Settings → AI outlines (or set ANTHROPIC_API_KEY).").into());
     }
     let model = if cfg.anthropic_model.trim().is_empty() { "claude-opus-5-5" } else { cfg.anthropic_model.trim() };
     let body = json!({
@@ -83,15 +84,15 @@ fn anthropic(cfg: &AiConfig, instructions: &str, png: &[u8], w: u32, h: u32) -> 
         .header("anthropic-beta", ANTHROPIC_FALLBACK_BETA)
         .header("content-type", "application/json")
         .send_json(&body)
-        .map_err(|e| format!("Couldn't reach Claude: {e}"))?;
+        .map_err(|e| tf!("Couldn't reach Claude: {e}", e = e))?;
     let status = resp.status().as_u16();
-    let v: Value = resp.body_mut().read_json().map_err(|e| format!("Unexpected reply from Claude: {e}"))?;
+    let v: Value = resp.body_mut().read_json().map_err(|e| tf!("Unexpected reply from Claude: {e}", e = e))?;
     if status >= 400 {
         let msg = v.pointer("/error/message").and_then(|m| m.as_str()).unwrap_or("unknown error");
-        return Err(format!("Claude returned an error ({status}): {msg}"));
+        return Err(tf!("Claude returned an error ({status}): {msg}", status = status, msg = msg));
     }
     if v.get("stop_reason").and_then(|s| s.as_str()) == Some("refusal") {
-        return Err("Claude declined this request.".into());
+        return Err(tr("Claude declined this request.").into());
     }
     let text: String = v
         .get("content")
@@ -100,7 +101,7 @@ fn anthropic(cfg: &AiConfig, instructions: &str, png: &[u8], w: u32, h: u32) -> 
         .unwrap_or_default();
     let lines = outlines_from_text(&text);
     if lines.is_empty() {
-        return Err("Claude answered, but no outlines were found in the reply.".into());
+        return Err(tr("Claude answered, but no outlines were found in the reply.").into());
     }
     Ok(lines)
 }
@@ -109,7 +110,7 @@ fn anthropic(cfg: &AiConfig, instructions: &str, png: &[u8], w: u32, h: u32) -> 
 fn openai_compatible(cfg: &AiConfig, instructions: &str, png: &[u8], w: u32, h: u32) -> Result<Vec<Vec<P2>>, String> {
     let base = cfg.openai_base_url.trim().trim_end_matches('/');
     if base.is_empty() || cfg.openai_model.trim().is_empty() {
-        return Err("Set the server address and a vision model in Settings → AI outlines.".into());
+        return Err(tr("Set the server address and a vision model in Settings → AI outlines.").into());
     }
     let key = key_for(cfg, "OPENAI_API_KEY");
     let data_url = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png));
@@ -127,17 +128,17 @@ fn openai_compatible(cfg: &AiConfig, instructions: &str, png: &[u8], w: u32, h: 
     if !key.is_empty() {
         req = req.header("authorization", format!("Bearer {key}"));
     }
-    let mut resp = req.send_json(&body).map_err(|e| format!("Couldn't reach {base}: {e}"))?;
+    let mut resp = req.send_json(&body).map_err(|e| tf!("Couldn't reach {base}: {e}", base = base, e = e))?;
     let status = resp.status().as_u16();
-    let v: Value = resp.body_mut().read_json().map_err(|e| format!("Unexpected reply: {e}"))?;
+    let v: Value = resp.body_mut().read_json().map_err(|e| tf!("Unexpected reply: {e}", e = e))?;
     if status >= 400 {
         let msg = v.pointer("/error/message").and_then(|m| m.as_str()).unwrap_or("unknown error");
-        return Err(format!("The AI service returned an error ({status}): {msg}"));
+        return Err(tf!("The AI service returned an error ({status}): {msg}", status = status, msg = msg));
     }
     let text = v.pointer("/choices/0/message/content").and_then(|c| c.as_str()).unwrap_or_default();
     let lines = outlines_from_text(text);
     if lines.is_empty() {
-        return Err("The AI answered, but no outlines were found in the reply.".into());
+        return Err(tr("The AI answered, but no outlines were found in the reply.").into());
     }
     Ok(lines)
 }
@@ -153,7 +154,7 @@ pub fn derive_outlines(cfg: &AiConfig, mcp: &McpConfig, png: &[u8], w: u32, h: u
     #[cfg(target_arch = "wasm32")]
     {
         let _ = (cfg, mcp, png, w, h);
-        Err("AI outlines aren't available in the browser version yet; use the desktop app.".into())
+        Err(tr("AI outlines aren't available in the browser version yet; use the desktop app.").into())
     }
 }
 

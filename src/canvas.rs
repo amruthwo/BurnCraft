@@ -1,5 +1,6 @@
 //! The design canvas: view navigation, drawing tools, selection, node editing, image selections and previews.
 
+use crate::lang::{tr, tf};
 use crate::actions::Action;
 use crate::app::{App, ArcMode, SideTab, Tool};
 use crate::geom::*;
@@ -247,7 +248,7 @@ impl App {
         }
         self.touch();
         if err > 1e-3 {
-            self.warnings.push(format!("The {} relation conflicts with other relations, so nothing was moved. Remove it (Relations tool: click its tag) or another relation on those shapes.", kind.label().to_lowercase()));
+            self.warnings.push(tf!("The {0} relation conflicts with other relations, so nothing was moved. Remove it (Relations tool: click its tag) or another relation on those shapes.", 0 = kind.label().to_lowercase()));
         }
     }
 
@@ -793,7 +794,7 @@ pub fn canvas_ui(app: &mut App, ui: &mut Ui) -> Vec<Action> {
             }
         }
         ui.separator();
-        if ui.button("Fit bed").clicked() {
+        if ui.button(tr("Fit bed")).clicked() {
             run.push(Action::ZoomPage);
             ui.close();
         }
@@ -903,7 +904,7 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
             let b = tf.s(p2(dev.width, y));
             painter.extend(egui::Shape::dashed_line(&[a, b], Stroke::new(1.5, band), 8.0, 5.0));
         }
-        painter.text(tf.s(p2(dev.width, y0 + half)) + vec2(-4.0, -4.0), Align2::RIGHT_BOTTOM, format!("rotary: one turn, {} {}", fmt_num(app.settings.units.round(r.circumference())), app.settings.units.suffix()), FontId::proportional(11.0), band);
+        painter.text(tf.s(p2(dev.width, y0 + half)) + vec2(-4.0, -4.0), Align2::RIGHT_BOTTOM, tf!("rotary: one turn, {0} {1}", 0 = fmt_num(app.settings.units.round(r.circumference())), 1 = app.settings.units.suffix()), FontId::proportional(11.0), band);
         painter.line_segment([tf.s(p2(0.0, y0)), tf.s(p2(dev.width, y0))], Stroke::new(1.0, band.gamma_multiply(0.5)));
     }
     // the laser's (0, 0), with its X and Y pointing the way it counts
@@ -1020,7 +1021,7 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
             painter.add(EShape::line(pts, Stroke::new(if selected { 1.8 } else { 1.4 }, display_color(layer, dark_bed))));
         }
         if s.locked && selected {
-            painter.text(tf.s(p2(sb.max.x, sb.max.y)), Align2::LEFT_BOTTOM, "locked", FontId::proportional(10.0), col.weak);
+            painter.text(tf.s(p2(sb.max.x, sb.max.y)), Align2::LEFT_BOTTOM, tr("locked"), FontId::proportional(10.0), col.weak);
         }
     }
     // shapes off the bed: only while previewing or burning, when it matters. Nearby shapes are merged into
@@ -1113,7 +1114,7 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
                 for l in lines {
                     painter.add(EShape::line(l.iter().map(|p| tf.s(*p)).collect(), Stroke::new(2.0, ACCENT)));
                 }
-                let msg = if lines.is_empty() { "Can't combine these (shapes must be closed and overlap)".to_string() } else { format!("Result of {}", a.label()) };
+                let msg = if lines.is_empty() { tr("Can't combine these (shapes must be closed and overlap)").to_string() } else { tf!("Result of {0}", 0 = a.label()) };
                 painter.text(tf.s(p2(b.min.x, b.max.y)) - vec2(0.0, 12.0), Align2::LEFT_BOTTOM, msg, FontId::proportional(12.0), ACCENT);
             }
         }
@@ -1188,7 +1189,7 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
         // part of an array: a button to change it, right under the selection
         app.canvas.array_chip = None;
         if app.enabled(Action::EditArray) {
-            let g = painter.layout_no_wrap("Edit array".into(), FontId::proportional(11.5), Color32::WHITE);
+            let g = painter.layout_no_wrap(tr("Edit array").into(), FontId::proportional(11.5), Color32::WHITE);
             let chip = Rect::from_center_size(r.center_bottom() + vec2(0.0, 34.0), g.size() + vec2(28.0, 8.0));
             let hovered = app.canvas.pointer.map(|p| chip.contains(p)).unwrap_or(false);
             painter.rect_filled(chip, 5.0, if hovered { ACCENT } else { ACCENT.gamma_multiply(0.75) });
@@ -1226,14 +1227,14 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
                     }
                     let b = s.bbox();
                     let msg = if app.canvas.nodes.is_empty() {
-                        "Click points, or drag a box around them (Alt-drag = lasso)".to_string()
+                        tr("Click points, or drag a box around them (Alt-drag = lasso)").to_string()
                     } else {
-                        format!("{} point(s) selected · S smooth · C corner · L line · D delete · scroll over a point to grow", app.canvas.nodes.len())
+                        tf!("{0} point(s) selected · S smooth · C corner · L line · D delete · scroll over a point to grow", 0 = app.canvas.nodes.len())
                     };
                     painter.text(tf.s(p2(b.min.x, b.max.y)) - vec2(0.0, 10.0), Align2::LEFT_BOTTOM, msg, FontId::proportional(11.5), ACCENT);
                 } else {
                     let b = s.bbox();
-                    painter.text(tf.s(p2(b.center().x, b.max.y)) - vec2(0.0, 8.0), Align2::CENTER_BOTTOM, "Drag a point to convert this shape to a path", FontId::proportional(12.0), ACCENT);
+                    painter.text(tf.s(p2(b.center().x, b.max.y)) - vec2(0.0, 8.0), Align2::CENTER_BOTTOM, tr("Drag a point to convert this shape to a path"), FontId::proportional(12.0), ACCENT);
                 }
             }
         }
@@ -1289,12 +1290,12 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
                 Some((si, TabHit::Existing(k))) => {
                     let c = tf.s(app.doc.shapes[si].xform.apply(app.doc.shapes[si].tabs[k]));
                     painter.circle_stroke(c, 8.0, Stroke::new(2.0, Color32::from_rgb(235, 70, 60)));
-                    painter.text(c + vec2(10.0, -10.0), Align2::LEFT_BOTTOM, "remove tab", FontId::proportional(11.0), Color32::from_rgb(235, 70, 60));
+                    painter.text(c + vec2(10.0, -10.0), Align2::LEFT_BOTTOM, tr("remove tab"), FontId::proportional(11.0), Color32::from_rgb(235, 70, 60));
                 }
                 Some((si, TabHit::New(local))) => {
                     let c = tf.s(app.doc.shapes[si].xform.apply(local));
                     painter.circle_stroke(c, 7.0, Stroke::new(2.0, ACCENT));
-                    painter.text(c + vec2(10.0, -10.0), Align2::LEFT_BOTTOM, "add tab", FontId::proportional(11.0), ACCENT);
+                    painter.text(c + vec2(10.0, -10.0), Align2::LEFT_BOTTOM, tr("add tab"), FontId::proportional(11.0), ACCENT);
                 }
                 None => {}
             },
@@ -1382,7 +1383,7 @@ fn paint(app: &mut App, ui: &mut Ui, ctx: &egui::Context, rect: Rect, tf: &Tf, r
             }
         }
         if app.canvas.line_arc_mode && raw_world.is_some() {
-            painter.text(tf.s(snapped) + vec2(14.0, -26.0), Align2::LEFT_BOTTOM, "Arc (rest on the last point to switch back)", FontId::proportional(11.0), Color32::from_rgb(60, 200, 110));
+            painter.text(tf.s(snapped) + vec2(14.0, -26.0), Align2::LEFT_BOTTOM, tr("Arc (rest on the last point to switch back)"), FontId::proportional(11.0), Color32::from_rgb(60, 200, 110));
         }
         if raw_world.is_some() {
             let first = app.canvas.line_pts[0];
@@ -2318,7 +2319,7 @@ fn click(app: &mut App, w: P2, snapped: P2, mods: egui::Modifiers, zoom: f64, no
         }
         Tool::MirrorLine => {
             if app.sel.is_empty() {
-                app.error("Select the shapes to mirror first, then pick the mirror line.", now);
+                app.error(tr("Select the shapes to mirror first, then pick the mirror line."), now);
                 return;
             }
             match mirror_line_at(app, w, zoom) {
@@ -2331,7 +2332,7 @@ fn click(app: &mut App, w: P2, snapped: P2, mods: egui::Modifiers, zoom: f64, no
                     }
                     app.touch();
                 }
-                None => app.error("Click on a straight edge or a construction line to mirror about it.", now),
+                None => app.error(tr("Click on a straight edge or a construction line to mirror about it."), now),
             }
             return;
         }
@@ -2474,7 +2475,7 @@ fn click(app: &mut App, w: P2, snapped: P2, mods: egui::Modifiers, zoom: f64, no
                             app.doc.shapes[si].kind = ShapeKind::Path(pd);
                             app.sel = vec![si];
                         } else {
-                            app.error("That corner is too flat or too small for this size.", now);
+                            app.error(tr("That corner is too flat or too small for this size."), now);
                         }
                     }
                 }
@@ -2640,13 +2641,13 @@ fn draw_off_bed(app: &mut App, painter: &egui::Painter, tf: &Tf, bed_box: BBox, 
         // one small tag on the larger areas only
         if r.width() > 70.0 && labeled < 8 {
             labeled += 1;
-            let g = painter.layout_no_wrap("won't burn".into(), FontId::proportional(10.0), Color32::WHITE);
+            let g = painter.layout_no_wrap(tr("won't burn").into(), FontId::proportional(10.0), Color32::WHITE);
             let tag = Rect::from_min_size(r.left_top() + vec2(0.0, -g.size().y - 4.0), g.size() + vec2(8.0, 3.0));
             painter.rect_filled(tag, 3.0, red.gamma_multiply(0.85));
             painter.galley(tag.min + vec2(4.0, 1.5), g, Color32::WHITE);
         }
     }
-    let msg = format!("{count} shape{} outside the bed won't burn", if *count == 1 { "" } else { "s" });
+    let msg = if *count == 1 { tr("1 shape outside the bed won't burn").to_string() } else { tf!("{count} shapes outside the bed won't burn", count = count) };
     let g = painter.layout_no_wrap(msg, FontId::proportional(12.0), Color32::WHITE);
     let banner = Rect::from_min_size(canvas.left_top() + vec2(12.0, 10.0), g.size() + vec2(16.0, 8.0));
     painter.rect_filled(banner, 5.0, red.gamma_multiply(0.9));
@@ -2744,7 +2745,7 @@ fn draw_relations(app: &mut App, painter: &egui::Painter, tf: &Tf, zoom: f64) {
         painter.rect_filled(rect, 3.0, fill);
         painter.text(rect.center(), Align2::CENTER_CENTER, r.kind.glyph(), FontId::proportional(11.0), Color32::BLACK);
         if hovered {
-            let tip = if app.tool == Tool::Relate { format!("{} · click to remove", r.kind.label()) } else { r.kind.label().to_string() };
+            let tip = if app.tool == Tool::Relate { tf!("{0} · click to remove", 0 = r.kind.label()) } else { r.kind.label().to_string() };
             painter.text(rect.right_top() + vec2(4.0, 0.0), Align2::LEFT_BOTTOM, tip, FontId::proportional(11.0), green);
         }
         hits.push((rect, ri));
@@ -2795,12 +2796,12 @@ fn welcome(ui: &mut Ui, app: &App, rect: Rect, run: &mut Vec<Action>) {
     egui::Frame::NONE.fill(col.panel.gamma_multiply(0.97)).corner_radius(14.0).stroke(Stroke::new(1.0, col.border)).inner_margin(22.0).show(&mut child, |ui| {
         ui.set_width(card.width() - 44.0);
         ui.vertical_centered(|ui| {
-            ui.label(egui::RichText::new("Welcome to BurnCraft").size(22.0).strong());
+            ui.label(egui::RichText::new(tr("Welcome to BurnCraft")).size(22.0).strong());
             ui.add_space(4.0);
-            ui.label(egui::RichText::new("Design, trace and burn — open LightBurn projects too.").color(col.weak));
+            ui.label(egui::RichText::new(tr("Design, trace and burn — open LightBurn projects too.")).color(col.weak));
             ui.add_space(16.0);
         });
-        let items = [(Action::Open, "Open a project (.lbrn2 / .lbrn)"), (Action::Import, "Import an image to trace or engrave"), (Action::ToolSelect, "Start with an empty design"), (Action::Shortcuts, "Set up keyboard shortcuts")];
+        let items = [(Action::Open, tr("Open a project (.lbrn2 / .lbrn)")), (Action::Import, tr("Import an image to trace or engrave")), (Action::ToolSelect, tr("Start with an empty design")), (Action::Shortcuts, tr("Set up keyboard shortcuts"))];
         for (a, text) in items {
             // icon and label side by side with room between, so they never overlap
             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
@@ -2819,13 +2820,13 @@ fn welcome(ui: &mut Ui, app: &App, rect: Rect, run: &mut Vec<Action>) {
         }
         ui.add_space(6.0);
         ui.vertical_centered(|ui| {
-            if ui.link("…or try a sample project").clicked() {
+            if ui.link(tr("…or try a sample project")).clicked() {
                 run.push(Action::New);
                 ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("load_demo"), true));
             }
-            ui.label(egui::RichText::new(format!("Press {} to search all commands", app.settings.keymap.label(Action::CommandSearch))).size(11.0).color(col.weak));
+            ui.label(egui::RichText::new(tf!("Press {0} to search all commands", 0 = app.settings.keymap.label(Action::CommandSearch))).size(11.0).color(col.weak));
             let mut skip = false;
-            if ui.checkbox(&mut skip, "Don't show this again").on_hover_text("Turn it back on in Settings → Getting started").changed() && skip {
+            if ui.checkbox(&mut skip, tr("Don't show this again")).on_hover_text(tr("Turn it back on in Settings → Getting started")).changed() && skip {
                 ui.ctx().data_mut(|d| {
                     d.insert_temp(egui::Id::unique("welcome_setting"), false);
                     d.insert_temp(egui::Id::unique("hide_welcome"), true);
@@ -2861,7 +2862,7 @@ fn draw_guides(app: &App, painter: &egui::Painter, tf: &Tf, active: bool) {
             continue;
         }
         painter.add(EShape::dashed_line(&[tf.s(g.a), tf.s(g.b)], Stroke::new(1.0, green), 6.0, 4.0));
-        labels.push(g.label);
+        labels.push(tr(g.label));
     }
     if let Some((p, k)) = inf.mark {
         let c = tf.s(p);
@@ -2898,7 +2899,7 @@ fn draw_guides(app: &App, painter: &egui::Painter, tf: &Tf, active: bool) {
                 painter.line_segment([c - vec2(0.0, 5.0), c + vec2(0.0, 5.0)], st);
             }
         }
-        let tool_label = if k == PointKind::Center && app.tool == Tool::Ellipse { "Concentric" } else { k.label() };
+        let tool_label = if k == PointKind::Center && app.tool == Tool::Ellipse { tr("Concentric") } else { k.label() };
         labels.insert(0, tool_label);
     }
     if !labels.is_empty() {
@@ -3018,7 +3019,7 @@ fn draw_dims(app: &mut App, painter: &egui::Painter, tf: &Tf, view_box: BBox) {
             if !rings.is_empty() {
                 let area: f64 = rings.iter().map(|l| signed_area(l)).sum::<f64>().abs();
                 let b = s.bbox();
-                let text = format!("Area {} {}²", fmt_num((area * u.area_factor() * 100.0).round() / 100.0), u.suffix());
+                let text = tf!("Area {0} {1}²", 0 = fmt_num((area * u.area_factor() * 100.0).round() / 100.0), 1 = u.suffix());
                 painter.text(tf.s(p2(b.center().x, b.min.y)) + vec2(0.0, 40.0), Align2::CENTER_TOP, text, FontId::proportional(11.5), blue);
             }
         }
@@ -3039,7 +3040,7 @@ pub fn dim_editor(ctx: &egui::Context, app: &mut App) {
                 let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(80.0));
                 r.request_focus();
                 ui.label(if dim.is_angle() { "°" } else { u.suffix() });
-                if dim.driving && crate::dims::driving_relation(&app.doc, dim.target, 0.0).is_some() && ui.button("Make driven").on_hover_text("Stop holding this value; it will just report the size").clicked() {
+                if dim.driving && crate::dims::driving_relation(&app.doc, dim.target, 0.0).is_some() && ui.button(tr("Make driven")).on_hover_text(tr("Stop holding this value; it will just report the size")).clicked() {
                     if let Some(rel) = crate::dims::driving_relation(&app.doc, dim.target, 0.0) {
                         app.checkpoint();
                         app.doc.relations.retain(|x| !(x.kind == rel.kind && x.ents == rel.ents));
@@ -3075,14 +3076,14 @@ pub fn dim_editor(ctx: &egui::Context, app: &mut App) {
                     let err = crate::relations::solve_connected(&mut app.doc, &ids, &held);
                     if err > 1e-3 {
                         let now = ctx.input(|i| i.time);
-                        app.error("The sketch is over-constrained: that value conflicts with other relations or driving dimensions. Make one of them driven or remove a relation.", now);
+                        app.error(tr("The sketch is over-constrained: that value conflicts with other relations or driving dimensions. Make one of them driven or remove a relation."), now);
                     }
                     app.undo.push((before, app.sel.clone()));
                     app.redo.clear();
                     app.touch();
                 } else {
                     let now = ctx.input(|i| i.time);
-                    app.error("That value can't be applied to this shape (too small or too large).", now);
+                    app.error(tr("That value can't be applied to this shape (too small or too large)."), now);
                 }
             }
             Err(_) => {}

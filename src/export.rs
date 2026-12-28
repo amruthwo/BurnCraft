@@ -1,5 +1,6 @@
 //! Export: the design (or the selection) as SVG, DXF, PDF or PNG.
 
+use crate::lang::{tr, tf};
 use crate::geom::*;
 use crate::model::*;
 
@@ -20,7 +21,7 @@ impl Format {
             Format::Dxf => "DXF",
             Format::Pdf => "PDF",
             Format::Png => "PNG",
-            Format::Gcode => "G-code",
+            Format::Gcode => tr("G-code"),
         }
     }
     pub fn ext(self) -> &'static str {
@@ -34,11 +35,11 @@ impl Format {
     }
     pub fn hint(self) -> &'static str {
         match self {
-            Format::Svg => "For drawing programs and other laser software: real size, curves, layer colors, pictures.",
-            Format::Dxf => "For CAD programs: millimeters, each layer a DXF layer, curves as fine lines. Pictures can't go in a DXF.",
-            Format::Pdf => "Vector PDF at real size, for printing or sharing: curves, layer colors, pictures.",
-            Format::Png => "A picture of the design, for documents, chats and websites.",
-            Format::Gcode => "The laser job file (the same as Laser → Save G-code).",
+            Format::Svg => tr("For drawing programs and other laser software: real size, curves, layer colors, pictures."),
+            Format::Dxf => tr("For CAD programs: millimeters, each layer a DXF layer, curves as fine lines. Pictures can't go in a DXF."),
+            Format::Pdf => tr("Vector PDF at real size, for printing or sharing: curves, layer colors, pictures."),
+            Format::Png => tr("A picture of the design, for documents, chats and websites."),
+            Format::Gcode => tr("The laser job file (the same as Laser → Save G-code)."),
         }
     }
 }
@@ -91,15 +92,15 @@ pub fn bytes(doc: &Document, shapes: &[Shape], bed: BBox, o: &Options) -> Result
         Format::Svg => Ok((crate::svg::export(shapes, pg).into_bytes(), None)),
         Format::Dxf => {
             let (t, pics) = crate::dxf::export(shapes);
-            Ok((t.into_bytes(), (pics > 0).then(|| format!("{pics} picture(s) left out: a DXF can't hold pictures"))))
+            Ok((t.into_bytes(), (pics > 0).then(|| tf!("{pics} picture(s) left out: a DXF can't hold pictures", pics = pics))))
         }
         Format::Pdf => crate::pdf::export(shapes, pg).map(|b| (b, None)),
         Format::Png => {
             let fill = |l: usize| doc.cut(l).is_some_and(|c| matches!(c.mode, CutMode::Fill | CutMode::FillLine | CutMode::OffsetFill));
             let (w, h, rgba) = crate::raster::render(shapes, pg, o.dpi, o.white, &fill)?;
-            crate::platform::png_bytes(w, h, rgba).map(|b| (b, None)).ok_or_else(|| "The picture couldn't be saved.".into())
+            crate::platform::png_bytes(w, h, rgba).map(|b| (b, None)).ok_or_else(|| tr("The picture couldn't be saved.").into())
         }
-        Format::Gcode => Err("G-code is saved by Save G-code".into()),
+        Format::Gcode => Err(tr("G-code is saved by Save G-code").into()),
     }
 }
 

@@ -6,6 +6,7 @@
 //! normally removes them too. At the next start, copies left by a session whose heartbeat stopped (a crash,
 //! a power cut, a killed browser tab) are offered back: Recover or Discard.
 
+use crate::lang::{tr, tf};
 use serde_json::{json, Value};
 
 /// A session counts as gone when its heartbeat is older than this (seconds).
@@ -74,7 +75,7 @@ impl Store {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub fn put(&self, key: &str, value: &str) -> Result<(), String> {
-        let root = self.root.as_ref().ok_or("no data folder")?;
+        let root = self.root.as_ref().ok_or(tr("no data folder"))?;
         let p = root.join(key);
         if let Some(d) = p.parent() {
             std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
@@ -133,7 +134,7 @@ impl Store {
     }
     #[cfg(target_arch = "wasm32")]
     pub fn put(&self, key: &str, value: &str) -> Result<(), String> {
-        Self::ls().ok_or("no browser storage")?.set_item(&format!("{}{key}", Self::PREFIX), value).map_err(|_| "the browser's storage is full".to_string())
+        Self::ls().ok_or(tr("no browser storage"))?.set_item(&format!("{}{key}", Self::PREFIX), value).map_err(|_| tr("the browser's storage is full").to_string())
     }
     #[cfg(target_arch = "wasm32")]
     pub fn get(&self, key: &str) -> Option<String> {
@@ -358,10 +359,10 @@ impl Autosave {
 pub fn ago(time: f64) -> String {
     let d = (wall_secs() - time).max(0.0);
     match d {
-        d if d < 90.0 => "just now".into(),
-        d if d < 3600.0 * 1.5 => format!("{:.0} minutes ago", d / 60.0),
-        d if d < 86400.0 * 1.5 => format!("{:.0} hours ago", d / 3600.0),
-        d => format!("{:.0} days ago", d / 86400.0),
+        d if d < 90.0 => tr("just now").into(),
+        d if d < 3600.0 * 1.5 => tf!("{0} minutes ago", 0 = format_args!("{:.0}", d / 60.0)),
+        d if d < 86400.0 * 1.5 => tf!("{0} hours ago", 0 = format_args!("{:.0}", d / 3600.0)),
+        d => tf!("{0} days ago", 0 = format_args!("{:.0}", d / 86400.0)),
     }
 }
 
