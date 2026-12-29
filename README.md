@@ -104,7 +104,7 @@ with **Preview** and **Frame** at low power before burning it for real.
 
 ### Languages
 
-English, and first drafts in Dutch, French, German, Portuguese (Brazil) and Spanish (Settings → Look and feel → Language). The drafts were made with AI and nobody who speaks the language has checked them yet, so safety warnings stay in English until someone does. Corrections and new languages are welcome: each one is a single text file, and [lang/README.md](lang/README.md) explains how, with no programming needed.
+English, and first drafts in Dutch, French, German, Portuguese (Brazil) and Spanish (Settings → Look and feel → Language). The drafts were made with AI and nobody who speaks the language has checked them yet, so safety warnings stay in English until someone does. **[Help translate BurnCraft](lang/README.md)**: correct a text or add a language, no programming needed.
 
 ## Download
 
