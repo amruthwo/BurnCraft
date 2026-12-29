@@ -1546,7 +1546,7 @@ pub fn project_tabs(ui: &mut Ui, app: &mut App) -> Option<usize> {
     close
 }
 
-fn icon_button(ui: &mut Ui, icon: Icon, size: f32) -> egui::Response {
+pub fn icon_button(ui: &mut Ui, icon: Icon, size: f32) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(vec2(size + 6.0, size + 6.0), Sense::click());
     if resp.hovered() {
         ui.painter().rect_filled(r, 4.0, theme::colors(ui.visuals().dark_mode).hover);

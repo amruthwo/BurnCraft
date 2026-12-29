@@ -1993,7 +1993,7 @@ fn camera(ctx: &Context, app: &mut App) {
                         ui.label(RichText::new(e).color(Color32::from_rgb(235, 90, 80)));
                     }
                 }
-                if ui.button("⟳").on_hover_text(tr("Look for cameras again")).clicked() {
+                if crate::panels::icon_button(ui, crate::icons::Icon::Refresh, 16.0).on_hover_text(tr("Look for cameras again")).clicked() {
                     app.cameras = None;
                 }
             }

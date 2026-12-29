@@ -47,7 +47,7 @@ Select a picture and a closed shape (a rectangle, ellipse, closed path or text) 
 
 **Camera** (Laser tab) shows a picture of the bed under your design, so you can place it on the real material.
 
-1. Choose a source: a **USB camera** (Linux), a **network camera** (the address of a JPEG snapshot, from an IP camera or a phone camera app), or a **Photo** of the bed taken from the camera's position.
+1. Choose a source: a **USB camera**, a **network camera** (the address of a JPEG snapshot, from an IP camera or a phone camera app), or a **Photo** of the bed taken from the camera's position.
 2. Press **Align: click 4 points** and click the four corners of the work area in the picture: front-left, front-right, back-right, back-left. If the corners can't be seen, burn four marks at known positions, tick **The points aren't the corners**, and type their positions.
 3. **Show on the bed** and **Opacity** control the overlay. The alignment is saved for next time.
 
@@ -67,3 +67,5 @@ The rows are saved in the project. Opening a .csv or .txt file loads it as rows 
 ## AI outlines
 
 **AI Outline (MCP)** asks your own AI tool for outlines. Pick it in Settings: Claude, any OpenAI-compatible service (OpenAI, Ollama, LM Studio, OpenRouter) or any MCP server. BurnCraft can also serve its tools to AI assistants itself (`burncraft --mcp`).
+
+An API key you enter is kept in your computer's password store (Windows Credential Manager, the macOS keychain, or GNOME Keyring, KWallet or KeePassXC). If there is none, BurnCraft says so and keeps the key in its settings file.

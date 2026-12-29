@@ -26,11 +26,39 @@ pub fn title(text: &str) -> &str {
     text.lines().next().unwrap_or("").trim_start_matches('#').trim()
 }
 
+/// A line of a page: its marker (heading, bullet or step number, with the spaces before it) and its text.
+fn split_line(line: &str) -> (&str, &str) {
+    let indent = line.len() - line.trim_start().len();
+    let l = &line[indent..];
+    let step = l.find(". ").filter(|&n| n > 0 && l[..n].bytes().all(|c| c.is_ascii_digit())).map(|n| n + 2);
+    let mark = ["# ", "## ", "- "].iter().find(|m| l.starts_with(**m)).map(|m| m.len()).or(step).unwrap_or(0);
+    line.split_at(indent + mark)
+}
+
+/// Every text on the pages, for the language files: each line is translated on its own.
+#[cfg(test)]
+pub fn texts() -> impl Iterator<Item = &'static str> {
+    TOPICS.iter().flat_map(|t| t.lines()).map(|l| split_line(l).1.trim_end()).filter(|l| !l.is_empty())
+}
+
+/// A page in the interface language. Lines that aren't translated, and in a draft the safety warnings, are in
+/// English.
+fn translated(page: &str) -> String {
+    let mut out = String::with_capacity(page.len() * 5 / 4);
+    for l in page.lines() {
+        let (mark, text) = split_line(l);
+        out.push_str(mark);
+        out.push_str(if text.is_empty() { "" } else { tr(text.trim_end()) });
+        out.push('\n');
+    }
+    out
+}
+
 fn topic_title(i: usize) -> &'static str {
     if i == SHORTCUTS_TOPIC {
         tr("Keyboard shortcuts")
     } else {
-        title(TOPICS[i])
+        tr(title(TOPICS[i]))
     }
 }
 
@@ -44,7 +72,7 @@ fn shortcuts_text(app: &App) -> String {
         }
     }
     for g in groups {
-        out.push_str(&format!("\n## {g}\n\n"));
+        out.push_str(&format!("\n## {}\n\n", tr(g)));
         for a in Action::ALL.iter().filter(|a| a.group() == g) {
             let keys = app.settings.keymap.label(*a);
             if !keys.is_empty() {
@@ -59,7 +87,7 @@ fn topic_text(app: &App, i: usize) -> String {
     if i == SHORTCUTS_TOPIC {
         shortcuts_text(app)
     } else {
-        TOPICS[i].to_string()
+        translated(TOPICS[i])
     }
 }
 
@@ -221,6 +249,17 @@ mod tests {
         for t in TOPICS {
             assert!(t.starts_with("# "), "topic must start with a title");
             assert!(!title(t).is_empty() && t.len() > 200);
+        }
+    }
+
+    #[test]
+    fn pages_are_translated_line_by_line() {
+        assert_eq!(split_line("  - **Smooth** rounds"), ("  - ", "**Smooth** rounds"));
+        assert_eq!(split_line("12. Press"), ("12. ", "Press"));
+        assert_eq!(split_line("## Layers"), ("## ", "Layers"));
+        assert_eq!(split_line("Weld. And"), ("", "Weld. And"));
+        for t in TOPICS {
+            assert_eq!(translated(t).trim_end(), t.trim_end(), "nothing gets lost");
         }
     }
 

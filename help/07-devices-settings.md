@@ -9,8 +9,9 @@ Open **Settings** (gear icon, top right):
   - **G-code lasers (GRBL and others):** choose the point where your laser says X 0 Y 0 (usually where it homes). Frame, Start, jogging and saved G-code are sent counting from there, and the arrows still move the head the way they point. Check it once: jog a little with the arrows and see that the head goes the same way.
   - **K40, Ruida and galvo lasers:** only the numbering on screen changes. These lasers keep their own home and coordinates, so jobs burn in the same place as before.
 - **Work area**, **Max S value** (GRBL $30, usually 1000; Marlin 255), travel speed and dynamic power (M4).
+- **Sending → Several lines at a time** (GRBL lasers): keeps the laser supplied, so engraving with many short moves is faster and smoother. Switch it off if jobs stop with errors that make no sense: some USB adapters lose characters.
 - **Import LightBurn device (.lbdev)**: reads the laser's name, work area and controller from a LightBurn device profile. Opening or dropping an .lbdev file does the same.
-- **Safety:** Frame traces only what Start will burn, and BurnCraft never sends a move outside the work area. Set the work area to your machine's real size. As a second safety net on GRBL lasers, switch on the machine's own soft limits: send `$20=1` in the console, with `$130` and `$131` set to the bed's width and height in mm (homing must be on, `$22=1`). Press **Home** after connecting if your laser has home switches. **Set origin here** (Laser panel) makes jobs start from where the head is; after homing, BurnCraft remembers where that is and still keeps every move on the bed. **Clear origin** goes back to the laser's own (0, 0) (Settings → **Origin**).
+- **Safety:** Frame traces only what Start will burn, and BurnCraft never sends a move outside the work area. Set the work area to your machine's real size. As a second safety net on GRBL lasers, switch on the machine's own soft limits: send `$20=1` in the console, with `$130` and `$131` set to the bed's width and height in mm (homing must be on, `$22=1`). Press **Home** after connecting if your laser has home switches. **Set origin here** (Laser panel) makes jobs start from where the head is; after homing, BurnCraft remembers where that is and still keeps every move on the bed. A GRBL laser forgets that origin when you press Stop: BurnCraft says so, and you set it again. **Clear origin** goes back to the laser's own (0, 0) (Settings → **Origin**).
 
 **FreeBSD:** everything works except USB lasers (K40 and galvo), which aren't supported there yet. GRBL over serial, Ruida over the network, and saving G-code or K40 .egv files all work.
 
@@ -63,7 +64,7 @@ Settings → **About BurnCraft** shows the version, how this copy was installed 
 
 ## Other settings
 
-- Language: BurnCraft starts in your computer's language when a checked translation exists, or choose one here. A language marked "(draft)" hasn't been checked by a speaker yet, so its safety warnings stay in English. These help pages are in English. To correct a translation or add a language, see the `lang` folder on GitHub.
+- Language: BurnCraft starts in your computer's language when a checked translation exists, or choose one here. A language marked "(draft)" hasn't been checked by a speaker yet, so its safety warnings stay in English, here in the help too. To correct a translation or add a language, see the `lang` folder on GitHub.
 - Theme, interface size, units (mm or inches), grid spacing. With inches chosen, every size, distance and speed in BurnCraft is shown and typed in inches (speeds in in/s). Projects are still saved in mm, so they open the same for everyone.
 - Ribbon labels and the compact two-row ribbon.
 - Cut optimization (see Layers and burning).

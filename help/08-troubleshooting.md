@@ -10,6 +10,10 @@
 
 **The laser doesn't connect.** Check the port and speed (115200 for GRBL, 250000 for Marlin). On Linux your user may need to be in the dialout group.
 
+**A job stopped with an error or an alarm.** The message says what the laser meant. After an alarm, press **Home** (or **Unlock** if there are no home switches) before anything else. If errors come at random and make no sense, use a shorter USB cable away from the laser's power supply, or switch off **Sending → Several lines at a time** in Settings.
+
+**No USB camera in the list.** Press the round arrow next to the list after plugging it in, and close other programs that use the camera. On a Mac, allow BurnCraft in System Settings → Privacy & Security → Camera.
+
 **Big projects feel slow.** BurnCraft caches outlines and draws only what's visible; turning off the filled view (View tab) helps with very large fills.
 
 **Windows warns about the program.** It isn't code-signed yet; choose More info > Run anyway.
