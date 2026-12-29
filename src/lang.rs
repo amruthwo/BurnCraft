@@ -104,7 +104,7 @@ pub fn english<T>(f: impl FnOnce() -> T) -> T {
 /// English until a speaker of the language has checked it.
 pub fn is_safety(key: &str) -> bool {
     let k = key.to_ascii_lowercase();
-    ["emergency stop", "on scrap", "not yet tested", "tested on a real", "tried on a real", "experimental", "stay with the laser", "beam", "eye protection", "unattended", "may not get through", "stop button", "power switch", "wrong power", "small steps", "low power", "an alarm", "frame first", "doesn't know"].iter().any(|w| k.contains(w))
+    ["emergency stop", "on scrap", "not yet tested", "tested on a real", "tried on a real", "experimental", "stay with the laser", "beam", "eye protection", "unattended", "may not get through", "stop button", "power switch", "wrong power", "small steps", "low power", "an alarm", "frame first", "doesn't know", "soft limits", "stop the laser", "stops the laser", "home** first"].iter().any(|w| k.contains(w))
 }
 
 #[cfg(test)]
@@ -234,7 +234,7 @@ mod tests {
         for t in crate::app::RibbonTab::ALL {
             crate::ribbon::groups(t).iter().for_each(|g| add(g.0.into()));
         }
-        crate::tour::texts().chain(OTHER.iter().copied()).for_each(|t| add(t.into()));
+        crate::tour::texts().chain(OTHER.iter().copied()).chain(crate::help::texts()).for_each(|t| add(t.into()));
         out
     }
 
@@ -293,6 +293,10 @@ mod tests {
             for (k, t) in &c.strings {
                 assert!(known.contains(k), "lang/{code}.json has text that's no longer in the program (see lang/README.md): {k:?}");
                 assert_eq!(places(k), places(t), "lang/{code}.json: the {{values}} differ in the translation of {k:?}");
+                // the help's **bold** and `code`
+                for m in ["**", "`"] {
+                    assert_eq!(k.matches(m).count(), t.matches(m).count(), "lang/{code}.json: {m} in the translation of {k:?}");
+                }
                 assert_eq!((k.starts_with(' '), k.ends_with(' ')), (t.starts_with(' '), t.ends_with(' ')), "lang/{code}.json: spaces at the ends of {k:?}");
             }
         }

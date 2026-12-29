@@ -398,6 +398,48 @@ pub fn grow(rings: &[Vec<P2>], d: f64) -> Vec<Vec<P2>> {
     from_multipolygon(&buffer(&mp, d, OffsetJoin::Corner))
 }
 
+/// Rings inside an island (an outline with its holes) for an offset fill: the first half an `interval` in from
+/// the edge, each next one an interval further, until nothing is left. Each is listed with the ring it
+/// follows (an index into the list), so the head can go from one to the next.
+pub fn inset_rings(island: &[Vec<P2>], interval: f64) -> Vec<(Vec<P2>, Option<usize>)> {
+    let interval = interval.max(0.02);
+    let mut out: Vec<(Vec<P2>, Option<usize>)> = Vec::new();
+    let mut area = to_multipolygon(island);
+    let (mut level, mut step) = (0..0, interval / 2.0);
+    // (a limit no real job reaches: a 5 m wide shape at 0.25 mm)
+    for _ in 0..10_000 {
+        let mut next = buffer(&area, -step, OffsetJoin::Round);
+        // what's left is narrower than two intervals: one more line down its middle, so no gap stays there
+        let last = next.0.is_empty();
+        if last {
+            next = buffer(&area, -step / 2.0, OffsetJoin::Round);
+        }
+        let start = out.len();
+        for ring in from_multipolygon(&next) {
+            // the points that rounding adds would pile up from ring to ring
+            let mut ring = crate::geom::simplify(&ring, interval * 0.02);
+            if ring.len() < 4 {
+                continue;
+            }
+            if ring[0].dist(ring[ring.len() - 1]) > 1e-9 {
+                ring.push(ring[0]);
+            }
+            let from = level.clone().min_by(|&a: &usize, &b: &usize| {
+                let d = |i: usize| crate::toolpath::project(&out[i].0, ring[0]).1;
+                d(a).total_cmp(&d(b))
+            });
+            out.push((ring, from));
+        }
+        if last || out.len() == start {
+            break;
+        }
+        level = start..out.len();
+        area = next;
+        step = interval;
+    }
+    out
+}
+
 /// Kerf offset for cutting: closed outlines (holes found by nesting) grow by `d` with round corners, the path
 /// a round beam's center follows. A negative `d` shrinks them.
 ///

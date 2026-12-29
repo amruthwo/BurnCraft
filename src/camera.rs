@@ -1,7 +1,7 @@
 //! Camera overlay: a picture of the bed from a camera above (or beside) the laser, warped onto the canvas so
 //! designs can be placed on the real material.
 //!
-//! Sources: a USB camera (Linux, through V4L2), a network camera's snapshot address (any computer), or a photo
+//! Sources: a USB camera (V4L2 on Linux, Media Foundation on Windows, AVFoundation on a Mac), a network camera's snapshot address (any computer), or a photo
 //! file. Alignment: click four points in the picture whose bed positions you know (by default the corners of
 //! the work area); the picture is then mapped onto the bed with a perspective transform (homography).
 
@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CameraSettings {
-    /// "usb:/dev/video0", "url:http://…", or "" for none / a photo.
+    /// "usb:/dev/video0" (Linux), "usb:" and the camera's name (Windows, Mac), "url:http://…", or "" for none / a photo.
     pub source: String,
     pub url: String,
     /// The four alignment points in the picture, as fractions of its width and height (0..1, y down).
@@ -225,10 +225,14 @@ impl Capture {
                         Err(e) => put(Err(e)),
                     }
                 }
-                #[cfg(not(target_os = "linux"))]
+                #[cfg(any(target_os = "windows", target_os = "macos"))]
+                if let Err(e) = native::run(dev, &st, put) {
+                    put(Err(e));
+                }
+                #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
                 {
                     let _ = dev;
-                    put(Err(crate::lang::tr("USB cameras are read directly on Linux for now; on this computer use a network camera address or a photo.").into()));
+                    put(Err(crate::lang::tr("USB cameras can't be read on this system. Use a network camera address or a photo.").into()));
                 }
             }
         });
@@ -243,24 +247,172 @@ fn fetch_url(url: &str) -> Result<Vec<u8>, String> {
     body.with_config().limit(40 * 1024 * 1024).read_to_vec().map_err(|e| e.to_string())
 }
 
-/// USB cameras that can be opened (Linux: /dev/video*).
-pub fn usb_cameras() -> Vec<String> {
+/// The USB cameras, looked for in the background (it can take a second, and a Mac asks for permission first).
+#[derive(Default)]
+pub struct Cameras(Arc<Mutex<Option<Result<Vec<String>, String>>>>);
+
+impl Cameras {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn look(ctx: egui::Context) -> Cameras {
+        let c = Cameras::default();
+        let found = c.0.clone();
+        std::thread::spawn(move || {
+            let r = usb_cameras();
+            *found.lock().unwrap() = Some(r);
+            ctx.request_repaint();
+        });
+        c
+    }
+    /// None while still looking.
+    pub fn found(&self) -> Option<Result<Vec<String>, String>> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+/// USB cameras that can be opened (Linux: /dev/video*; elsewhere their names).
+fn usb_cameras() -> Result<Vec<String>, String> {
     #[cfg(target_os = "linux")]
     {
         let mut v: Vec<String> = std::fs::read_dir("/dev")
             .map(|d| d.filter_map(|e| e.ok()).map(|e| e.path().to_string_lossy().to_string()).filter(|p| p.starts_with("/dev/video")).collect())
             .unwrap_or_default();
         v.sort_by_key(|p| p.trim_start_matches("/dev/video").parse::<u32>().unwrap_or(0));
-        v
+        Ok(v)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
-        Vec::new()
+        native::list().map(|l| l.into_iter().map(|(name, _)| name).collect())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    {
+        Ok(Vec::new())
     }
 }
 
-/// Packed YUYV (4:2:2) → RGBA (used by the Linux USB camera reader).
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+/// The best of a camera's picture sizes, `(width, height, pictures a second)`: the largest up to Full HD (more
+/// only makes the live picture slower) that isn't painfully slow, then the faster one.
+#[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
+pub fn best_size(sizes: &[(u32, u32, u32)]) -> Option<usize> {
+    let score = |&(w, h, fps): &(u32, u32, u32)| {
+        let area = w as i64 * h as i64;
+        let fits = w <= 1920 && h <= 1200;
+        (fits, fps >= 5, if fits { area } else { -area }, fps.min(30))
+    };
+    (0..sizes.len()).max_by_key(|&i| score(&sizes[i]))
+}
+
+/// NV12 (brightness for each pixel, then color for each 2 × 2 of them) → RGBA.
+#[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
+pub fn nv12_to_rgba(src: &[u8], w: usize, h: usize) -> Vec<u8> {
+    // as packed YUYV, two pixels at a time
+    let mut packed = Vec::with_capacity(w * h * 2);
+    for y in 0..h {
+        for x in (0..w.saturating_sub(1)).step_by(2) {
+            let c = w * h + (y / 2) * w + x;
+            let at = |i: usize, none: u8| src.get(i).copied().unwrap_or(none);
+            packed.extend([at(y * w + x, 16), at(c, 128), at(y * w + x + 1, 16), at(c + 1, 128)]);
+        }
+    }
+    yuyv_to_rgba(&packed, w, h)
+}
+
+/// USB cameras on Windows (Media Foundation) and Mac (AVFoundation), through nokhwa.
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+mod native {
+    use super::*;
+    use crate::lang::tr;
+    use nokhwa::utils::{ApiBackend, CameraFormat, CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    /// The kinds of picture that are read here.
+    const KINDS: [FrameFormat; 3] = [FrameFormat::MJPEG, FrameFormat::YUYV, FrameFormat::NV12];
+
+    /// Every thread that uses cameras has to be set up for it (nokhwa only does the first one, and shuts the
+    /// media system down again when a camera is closed, even when another one is open).
+    #[cfg(target_os = "windows")]
+    fn ready() -> Result<(), String> {
+        #[link(name = "ole32")]
+        extern "system" {
+            fn CoInitializeEx(reserved: *const std::ffi::c_void, how: u32) -> i32;
+        }
+        #[link(name = "mfplat")]
+        extern "system" {
+            fn MFStartup(version: u32, flags: u32) -> i32;
+        }
+        // apartment threaded, no OLE1 (what nokhwa asks for); Media Foundation 2.0 without sockets
+        let r = unsafe {
+            CoInitializeEx(std::ptr::null(), 0x2 | 0x4);
+            MFStartup(0x0002_0070, 1)
+        };
+        // (Windows "N" editions come without it)
+        if r < 0 { Err(tr("Windows' media features are missing, and cameras need them. Add the Media Feature Pack in Windows' optional features.").into()) } else { Ok(()) }
+    }
+
+    /// A Mac asks the user, the first time.
+    #[cfg(target_os = "macos")]
+    fn ready() -> Result<(), String> {
+        if !nokhwa::nokhwa_check() {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let tx = Mutex::new(tx);
+            nokhwa::nokhwa_initialize(move |ok| {
+                let _ = tx.lock().unwrap().send(ok);
+            });
+            if !rx.recv_timeout(std::time::Duration::from_secs(120)).unwrap_or(false) {
+                return Err(tr("BurnCraft isn't allowed to use the camera. Allow it in System Settings → Privacy & Security → Camera.").into());
+            }
+        }
+        Ok(())
+    }
+
+    /// The cameras' names, and what to open them by. Two with the same name get a number.
+    pub fn list() -> Result<Vec<(String, CameraIndex)>, String> {
+        ready()?;
+        let found = nokhwa::query(ApiBackend::Auto).map_err(|e| e.to_string())?;
+        let mut out: Vec<(String, CameraIndex)> = Vec::new();
+        for c in found {
+            let name = c.human_name().trim_matches(['\0', ' ']).to_string();
+            let same = out.iter().filter(|(n, _)| *n == name || n.starts_with(&format!("{name} #"))).count();
+            out.push((if same > 0 { format!("{name} #{}", same + 1) } else { name }, c.index().clone()));
+        }
+        Ok(out)
+    }
+
+    /// Read pictures from the camera with this name until stopped.
+    pub fn run(name: &str, stop: &AtomicBool, put: impl Fn(Result<Frame, String>)) -> Result<(), String> {
+        let (_, index) = list()?.into_iter().find(|(n, _)| n == name).ok_or_else(|| tf!("{0} isn't connected.", 0 = name))?;
+        let failed = |e: nokhwa::NokhwaError| tf!("Couldn't use the camera ({e}). Is another program using it?", e = e);
+        let mut cam = nokhwa::Camera::new(index, RequestedFormat::with_formats(RequestedFormatType::None, &KINDS)).map_err(failed)?;
+        let all: Vec<CameraFormat> = cam.compatible_camera_formats().map_err(failed)?.into_iter().filter(|f| KINDS.contains(&f.format())).collect();
+        let sizes: Vec<(u32, u32, u32)> = all.iter().map(|f| (f.width(), f.height(), f.frame_rate())).collect();
+        if let Some(i) = best_size(&sizes) {
+            // (it still works in the format it opened with)
+            let _ = cam.set_camera_requset(RequestedFormat::with_formats(RequestedFormatType::Exact(all[i]), &KINDS));
+        }
+        cam.open_stream().map_err(failed)?;
+        let mut seq = 0;
+        let mut shown: Option<std::time::Instant> = None;
+        while !stop.load(Ordering::Relaxed) {
+            // every picture is taken in, so they don't pile up; a few a second are shown
+            let b = cam.frame().map_err(failed)?;
+            if shown.is_some_and(|t| t.elapsed().as_millis() < 150) {
+                continue;
+            }
+            shown = Some(std::time::Instant::now());
+            seq += 1;
+            let (w, h) = (b.resolution().width() as usize, b.resolution().height() as usize);
+            put(match b.source_frame_format() {
+                FrameFormat::MJPEG => decode(b.buffer(), seq),
+                FrameFormat::NV12 => Ok(Frame { w, h, rgba: nv12_to_rgba(b.buffer(), w, h), seq }),
+                _ => Ok(Frame { w, h, rgba: yuyv_to_rgba(b.buffer(), w, h), seq }),
+            });
+        }
+        let _ = cam.stop_stream();
+        Ok(())
+    }
+}
+
+/// Packed YUYV (4:2:2) → RGBA.
+#[cfg_attr(not(any(target_os = "linux", target_os = "windows", target_os = "macos")), allow(dead_code))]
 pub fn yuyv_to_rgba(src: &[u8], w: usize, h: usize) -> Vec<u8> {
     let mut out = vec![255u8; w * h * 4];
     let conv = |y: f32, u: f32, v: f32| -> [u8; 3] {
@@ -493,5 +645,27 @@ mod tests {
         let m = bed_to_image(&s, 300.0, 200.0, 1.333).unwrap();
         let c = m.apply(p2(300.0, 0.0));
         assert!((c.x - 0.9).abs() < 1e-6 && (c.y - 0.92).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_best_picture_size() {
+        let s = [(640, 480, 30), (3840, 2160, 30), (1920, 1080, 5), (1920, 1080, 30), (1920, 1080, 2), (1280, 720, 60)];
+        assert_eq!(best_size(&s), Some(3));
+        assert_eq!(best_size(&[(4000, 3000, 10), (2592, 1944, 10)]), Some(1));
+        assert_eq!(best_size(&[(1920, 1080, 1), (1280, 720, 30)]), Some(1));
+        assert_eq!(best_size(&[]), None);
+    }
+
+    #[test]
+    fn nv12_pictures_have_the_right_colors() {
+        // 4 × 2: the left half red, the right half gray
+        let src = [81, 81, 126, 126, 81, 81, 126, 126, 90, 240, 128, 128];
+        let p = nv12_to_rgba(&src, 4, 2);
+        assert_eq!(p.len(), 32);
+        for y in 0..2 {
+            let at = |x: usize| &p[(y * 4 + x) * 4..][..4];
+            assert!(at(0)[0] > 240 && at(1)[1] < 15 && at(1)[2] < 15, "{:?}", at(0));
+            assert!(at(3)[0].abs_diff(at(3)[1]) < 2 && at(2)[2].abs_diff(128) < 5, "{:?}", at(3));
+        }
     }
 }

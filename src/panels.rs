@@ -340,11 +340,13 @@ fn layers(ui: &mut Ui, app: &mut App) {
                 ui.label("");
                 ui.label(RichText::new(tf!("≈ {0} lines per inch", 0 = format_args!("{:.0}", 25.4 / c.interval.max(0.001)))).size(11.0));
                 ui.end_row();
-                ui.label(tr("Bi-directional"));
-                ui.checkbox(&mut c.bidir, "");
-                ui.end_row();
+                if c.mode != CutMode::OffsetFill {
+                    ui.label(tr("Bi-directional"));
+                    ui.checkbox(&mut c.bidir, "");
+                    ui.end_row();
+                }
             }
-            if matches!(c.mode, CutMode::Fill | CutMode::FillLine | CutMode::OffsetFill) {
+            if matches!(c.mode, CutMode::Fill | CutMode::FillLine) {
                 ui.label(tr("Scan angle"));
                 ui.add(crate::settings::num(&mut c.angle).range(-180.0..=180.0).suffix("°"));
                 ui.end_row();
@@ -354,16 +356,13 @@ fn layers(ui: &mut Ui, app: &mut App) {
                 ui.label(tr("Fill shapes individually"));
                 ui.checkbox(&mut c.fill_individually, "").on_hover_text(tr("Finish each shape before moving on, instead of sweeping across every shape on the layer. Much faster when shapes are far apart."));
                 ui.end_row();
+            }
+            if matches!(c.mode, CutMode::Fill | CutMode::FillLine | CutMode::OffsetFill) {
                 ui.label(tr("Constant Power Mode"));
                 ui.checkbox(&mut c.force_constant_power, "").on_hover_text(tr("Burn this layer at constant power (M3) instead of dynamic power (M4), as LightBurn's option of the same name. Useful for cutting thick material evenly."));
                 ui.end_row();
-                if c.mode == CutMode::OffsetFill {
-                    ui.label("");
-                    ui.label(RichText::new(tr("Offset Fill engraves as a regular fill in this version.")).size(11.0));
-                    ui.end_row();
-                }
             }
-            if matches!(c.mode, CutMode::Fill | CutMode::FillLine | CutMode::OffsetFill | CutMode::Image) {
+            if matches!(c.mode, CutMode::Fill | CutMode::FillLine | CutMode::Image) {
                 ui.label(tr("Overscan"));
                 ui.add(crate::settings::num(&mut c.overscan_percent).range(0.0..=50.0).speed(0.1).suffix(" %")).on_hover_text(tr("The head runs on past each end of a scan line with the laser off, so it burns at full speed (even edges). It's a percentage of the speed: 2.5% at 100 mm/s is 2.5 mm. It stays on the bed."));
                 ui.end_row();
@@ -883,6 +882,21 @@ fn properties(ui: &mut Ui, app: &mut App) {
     }
 }
 
+/// The serial ports, and a button to look for them again.
+fn port_choice(ui: &mut Ui, port: &mut String, ports: &mut Vec<String>) {
+    egui::ComboBox::from_id_salt("port").selected_text(if port.is_empty() { tr("choose…").to_string() } else { port.clone() }).show_ui(ui, |ui| {
+        if ports.is_empty() {
+            ui.label(tr("No serial ports found"));
+        }
+        for p in ports.iter() {
+            ui.selectable_value(port, p.clone(), p);
+        }
+    });
+    if icon_button(ui, Icon::Refresh, 16.0).on_hover_text(tr("Look for ports again")).clicked() {
+        *ports = Laser::ports();
+    }
+}
+
 fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
     app.laser.poll();
     let col = theme::colors(ui.visuals().dark_mode);
@@ -921,6 +935,10 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
                 if ui.button(tr("Close preview")).clicked() {
                     app.preview_on = false;
                 }
+                let a = Action::StartHere;
+                if app.enabled(a) && ui.button(a.label()).on_hover_text(app.tooltip(a)).clicked() {
+                    run.push(a);
+                }
                 if ui.button(tr("Save G-code…")).clicked() {
                     run.push(Action::ExportGcode);
                 }
@@ -931,13 +949,41 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
     ui.label(RichText::new(tr("Laser")).strong());
     let dev = &mut app.settings.device;
     if dev.controller == crate::gcode::Controller::Ruida {
-        ui.horizontal(|ui| {
-            ui.label(tr("Ruida IP"));
-            ui.add(egui::TextEdit::singleline(&mut dev.ip).hint_text("192.168.1.100").desired_width(130.0));
+        let talking = app.net_job.is_some();
+        #[cfg(not(target_arch = "wasm32"))]
+        ui.add_enabled_ui(!talking, |ui| {
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut dev.ruida_usb, false, tr("Network"));
+                if ui.radio_value(&mut dev.ruida_usb, true, tr("USB cable")).clicked() {
+                    app.ports = Laser::ports();
+                }
+            });
+        });
+        ui.add_enabled_ui(!talking, |ui| {
+            ui.horizontal(|ui| {
+                if dev.ruida_usb {
+                    ui.label(tr("Port"));
+                    port_choice(ui, &mut dev.port, &mut app.ports);
+                } else {
+                    ui.label(tr("Ruida IP"));
+                    ui.add(egui::TextEdit::singleline(&mut dev.ip).hint_text("192.168.1.100").desired_width(130.0));
+                }
+            });
         });
         if let Some(r) = &app.net_job {
-            let p = r.progress.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0;
-            ui.add(egui::ProgressBar::new(p).text(tf!("Sending {0}%", 0 = format_args!("{:.0}", p * 100.0))));
+            use crate::ruida::State;
+            if !r.sent.load(std::sync::atomic::Ordering::SeqCst) {
+                let p = r.progress.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0;
+                ui.add(egui::ProgressBar::new(p).text(tf!("Sending {0}%", 0 = format_args!("{:.0}", p * 100.0))));
+            } else if let Some(l) = r.live.lock().ok().and_then(|l| l.clone()) {
+                let state = match l.state {
+                    State::Idle => tr("Idle"),
+                    State::Running => tr("Running"),
+                    State::Paused => tr("Paused"),
+                    State::Moving => tr("Moving"),
+                };
+                ui.label(format!("{state}   X {:.2}  Y {:.2}", l.x, l.y));
+            }
         }
         ui.horizontal(|ui| {
             for (a, label, tip) in [
@@ -963,8 +1009,16 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
                 run.push(Action::LaserStop);
             }
         });
-        ui.colored_label(Color32::from_rgb(230, 150, 60), tr("Not yet tested on a real Ruida laser: Frame first, start at low power on scrap, and stay at the laser's own Stop button. Stop here goes over the network and may not get through."));
-        ui.label(RichText::new(tr("Start sends the job over the network (UDP 50200). Save G-code makes an .rd file for a USB stick.")).size(11.0).color(col.weak));
+        ui.colored_label(Color32::from_rgb(230, 150, 60), if app.settings.device.ruida_usb {
+            tr("Not yet tested on a real Ruida laser: Frame first, start at low power on scrap, and stay at the laser's own Stop button. Stop here goes over the USB cable and may not get through.")
+        } else {
+            tr("Not yet tested on a real Ruida laser: Frame first, start at low power on scrap, and stay at the laser's own Stop button. Stop here goes over the network and may not get through.")
+        });
+        ui.label(RichText::new(if app.settings.device.ruida_usb {
+            tr("Start sends the job over the USB cable. The laser burns it by itself, also after BurnCraft is closed. Save G-code makes an .rd file for a USB stick.")
+        } else {
+            tr("Start sends the job over the network (UDP 50200). Save G-code makes an .rd file for a USB stick.")
+        }).size(11.0).color(col.weak));
         return;
     }
     if dev.controller == crate::gcode::Controller::BambuR1 {
@@ -1056,19 +1110,7 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
     ui.horizontal(|ui| {
         ui.label(tr("Port"));
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            egui::ComboBox::from_id_salt("port").selected_text(if dev.port.is_empty() { tr("choose…").to_string() } else { dev.port.clone() }).show_ui(ui, |ui| {
-                if app.ports.is_empty() {
-                    ui.label(tr("No serial ports found"));
-                }
-                for p in &app.ports {
-                    ui.selectable_value(&mut dev.port, p.clone(), p);
-                }
-            });
-            if icon_button(ui, Icon::Refresh, 16.0).on_hover_text(tr("Look for ports again")).clicked() {
-                app.ports = Laser::ports();
-            }
-        }
+        port_choice(ui, &mut dev.port, &mut app.ports);
         // The browser has no port names: ask it which USB serial adapter to use, then remember that one.
         #[cfg(target_arch = "wasm32")]
         {
@@ -1099,11 +1141,7 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
         #[cfg(not(target_arch = "wasm32"))]
         let can_connect = app.laser.connected || !dev.port.is_empty();
         if ui.add_enabled(can_connect, egui::Button::new(label)).clicked() {
-            if app.laser.connected {
-                app.laser.send(Cmd::Disconnect);
-            } else {
-                app.laser.send(Cmd::Connect { port: dev.port.clone(), baud: dev.baud, marlin: dev.controller.is_marlin() });
-            }
+            run.push(Action::LaserConnect);
         }
     });
     let state_color = if app.laser.connected { Color32::from_rgb(70, 200, 110) } else { col.weak };
@@ -1128,11 +1166,14 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
             ui.label(if done { tr("finishing…").to_string() } else { tf!("about {0}", 0 = fmt_time(remaining)) });
             ui.end_row();
         });
-        if done && app.laser.state.starts_with("Idle") {
-            app.job_finished_after = Some(elapsed);
-            app.job_started = None;
-        }
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+    } else if let Some(at) = app.unfinished.as_ref().map(|u| u.stopped_at) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(tf!("The last job stopped at about {0}%.", 0 = format_args!("{:.0}", at * 100.0)));
+            if ui.button(tr("Continue it…")).on_hover_text(tr("Shows in the preview where it stopped. Nothing burns yet.")).clicked() {
+                app.show_unfinished();
+            }
+        });
     } else if let Some(t) = app.job_finished_after {
         ui.label(RichText::new(tf!("Last job finished in {0}", 0 = fmt_time(t))).color(Color32::from_rgb(70, 200, 110)));
     } else if total > 0 {
@@ -1180,6 +1221,17 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
     }
     if app.settings.device.has_z {
         z_buttons(ui, app);
+    }
+    if app.settings.device.controller == crate::gcode::Controller::Snapmaker2 && app.settings.device.snap_module.has_crosshair() {
+        ui.horizontal(|ui| {
+            ui.label(tr("Crosshair"));
+            let can = app.laser.connected && !app.job_running();
+            for (label, on) in [(tr("On"), 1), (tr("Off"), 0)] {
+                if ui.add_enabled(can, egui::Button::new(label)).on_hover_text(tr("The module's red cross. It can be a little beside the place where the laser burns.")).clicked() {
+                    app.laser.send(crate::laser::Cmd::Send(vec![format!("M2002 T3 P{on}")]));
+                }
+            }
+        });
     }
     job_start(ui, app);
     // Frame (nothing burns) kept apart from the controls that fire the laser
@@ -1533,7 +1585,7 @@ pub fn project_tabs(ui: &mut Ui, app: &mut App) -> Option<usize> {
     close
 }
 
-fn icon_button(ui: &mut Ui, icon: Icon, size: f32) -> egui::Response {
+pub fn icon_button(ui: &mut Ui, icon: Icon, size: f32) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(vec2(size + 6.0, size + 6.0), Sense::click());
     if resp.hovered() {
         ui.painter().rect_filled(r, 4.0, theme::colors(ui.visuals().dark_mode).hover);

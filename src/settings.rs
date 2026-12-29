@@ -213,8 +213,13 @@ impl AiProvider {
 #[derive(Clone, Debug)]
 pub struct AiConfig {
     pub provider: AiProvider,
-    /// Saved key; when empty, ANTHROPIC_API_KEY / OPENAI_API_KEY from the environment are used.
+    /// The key is in the system's password store (`crate::secrets`).
+    pub key_stored: bool,
+    /// The key when there is no password store: it's kept in the settings file. With neither, ANTHROPIC_API_KEY
+    /// / OPENAI_API_KEY from the environment are used.
     pub api_key: String,
+    /// The password store didn't take `api_key`: it stays here until it's entered again.
+    pub key_in_file: bool,
     pub anthropic_model: String,
     pub openai_base_url: String,
     pub openai_model: String,
@@ -224,7 +229,9 @@ impl Default for AiConfig {
     fn default() -> Self {
         AiConfig {
             provider: AiProvider::Mcp,
+            key_stored: false,
             api_key: String::new(),
+            key_in_file: false,
             anthropic_model: "claude-opus-5-5".into(),
             openai_base_url: "http://localhost:11434/v1".into(),
             openai_model: "llava".into(),
@@ -321,7 +328,7 @@ impl Settings {
             "ui_scale": self.ui_scale,
             "units": if self.units == Units::Mm { "mm" } else { "in" },
             "keymap": self.keymap.to_json(),
-            "device": { "name": d.name, "width": d.width, "height": d.height, "origin": d.origin, "s_max": d.s_max, "rapid_speed": d.rapid_speed, "baud": d.baud, "port": d.port, "dynamic_power": d.dynamic_power, "controller": d.controller.id(), "has_z": d.has_z, "ip": d.ip, "board": d.board, "galvo": serde_json::to_value(&d.galvo).unwrap_or(Value::Null), "rotary": serde_json::to_value(&d.rotary).unwrap_or(Value::Null), "macros": serde_json::to_value(&d.macros).unwrap_or(Value::Null), "r1": serde_json::to_value(&d.r1).unwrap_or(Value::Null),
+            "device": { "name": d.name, "width": d.width, "height": d.height, "origin": d.origin, "ruida_origin": d.ruida_origin, "s_max": d.s_max, "rapid_speed": d.rapid_speed, "baud": d.baud, "buffered": d.buffered, "snap_module": serde_json::to_value(d.snap_module).unwrap_or(Value::Null), "port": d.port, "dynamic_power": d.dynamic_power, "controller": d.controller.id(), "has_z": d.has_z, "ip": d.ip, "ruida_usb": d.ruida_usb, "board": d.board, "galvo": serde_json::to_value(&d.galvo).unwrap_or(Value::Null), "rotary": serde_json::to_value(&d.rotary).unwrap_or(Value::Null), "macros": serde_json::to_value(&d.macros).unwrap_or(Value::Null), "r1": serde_json::to_value(&d.r1).unwrap_or(Value::Null),
                 "inner_first": d.opt.inner_first, "reduce_travel": d.opt.reduce_travel, "best_direction": d.opt.best_direction, "best_start": d.opt.best_start },
             "mcp": { "command": self.mcp.command, "args": self.mcp.args, "tool": self.mcp.tool, "instructions": self.mcp.instructions },
             "recent": self.recent,
@@ -349,7 +356,7 @@ impl Settings {
             "selection_cad_style": self.selection_cad_style,
             "layer_defaults": self.layer_defaults_xml(),
             "pinned": self.pinned,
-            "ai": { "provider": self.ai.provider.id(), "api_key": self.ai.api_key, "anthropic_model": self.ai.anthropic_model, "openai_base_url": self.ai.openai_base_url, "openai_model": self.ai.openai_model },
+            "ai": { "provider": self.ai.provider.id(), "api_key": self.ai.api_key, "key_stored": self.ai.key_stored, "key_in_file": self.ai.key_in_file, "anthropic_model": self.ai.anthropic_model, "openai_base_url": self.ai.openai_base_url, "openai_model": self.ai.openai_model },
         })
     }
 
@@ -386,6 +393,16 @@ impl Settings {
             if let Some(o) = d.get("origin").and_then(|v| v.as_array()) {
                 let k = |i: usize| o.get(i).and_then(|v| v.as_u64()).unwrap_or(0).min(2) as u8;
                 dv.origin = crate::gcode::valid_origin([k(0), k(1)]);
+                // up to 0.1.9 a Ruida shared `origin`, and it only changed the numbers on screen. Front left was
+                // its default, so that says nothing; another corner was the user's choice.
+                if t(d, "controller").as_deref() == Some(crate::gcode::Controller::Ruida.id()) && !matches!(dv.origin, [0, 0] | [1, 1]) {
+                    dv.ruida_origin = dv.origin;
+                }
+            }
+            dv.ruida_usb = d.get("ruida_usb").and_then(|v| v.as_bool()).unwrap_or(false);
+            if let Some(o) = d.get("ruida_origin").and_then(|v| v.as_array()) {
+                let k = |i: usize| o.get(i).and_then(|v| v.as_u64()).unwrap_or(0).min(2) as u8;
+                dv.ruida_origin = [k(0), k(1)];
             }
             dv.s_max = f(d, "s_max").unwrap_or(dv.s_max);
             dv.rapid_speed = f(d, "rapid_speed").unwrap_or(dv.rapid_speed);
@@ -403,6 +420,8 @@ impl Settings {
             if let Some(r) = d.get("r1").and_then(|r| serde_json::from_value(r.clone()).ok()) {
                 dv.r1 = r;
             }
+            dv.buffered = b(d, "buffered").unwrap_or(true);
+            dv.snap_module = d.get("snap_module").and_then(|m| serde_json::from_value(m.clone()).ok()).unwrap_or_default();
             dv.has_z = b(d, "has_z").unwrap_or(false);
             if let Some(m) = d.get("macros").and_then(|m| serde_json::from_value(m.clone()).ok()) {
                 dv.macros = m;
@@ -466,6 +485,8 @@ impl Settings {
         if let Some(a) = v.get("ai") {
             s.ai.provider = AiProvider::from_id(&t(a, "provider").unwrap_or_default());
             s.ai.api_key = t(a, "api_key").unwrap_or_default();
+            s.ai.key_stored = b(a, "key_stored").unwrap_or(false);
+            s.ai.key_in_file = b(a, "key_in_file").unwrap_or(false);
             s.ai.anthropic_model = t(a, "anthropic_model").unwrap_or(s.ai.anthropic_model.clone());
             s.ai.openai_base_url = t(a, "openai_base_url").unwrap_or(s.ai.openai_base_url.clone());
             s.ai.openai_model = t(a, "openai_model").unwrap_or(s.ai.openai_model.clone());
@@ -492,7 +513,9 @@ mod number_tests {
         assert_eq!(back.device.macros[0].lines(), vec!["M8".to_string(), "G4 P1".to_string()]);
         assert!(Settings::from_json(&serde_json::json!({})).device.macros.is_empty());
         s.device.has_z = true;
+        s.device.buffered = false;
         assert!(Settings::from_json(&s.to_json()).device.has_z && !back.device.has_z);
+        assert!(!Settings::from_json(&s.to_json()).device.buffered && back.device.buffered);
     }
     #[test]
     fn typed_numbers_in_mm_and_inches() {

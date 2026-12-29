@@ -31,6 +31,7 @@ pub fn all(ctx: &Context, app: &mut App, run: &mut Vec<Action>) {
     export(ctx, app);
     pdf_page(ctx, app);
     untested(ctx, app, run);
+    job_stopped(ctx, app);
     crate::matwin::all(ctx, app);
     toasts(ctx, app);
 }
@@ -68,6 +69,28 @@ fn untested(ctx: &Context, app: &mut App, run: &mut Vec<Action>) {
     }
     if go || cancel || !open {
         app.confirm_untested = None;
+    }
+}
+
+/// The laser stopped in the middle of a job: say so until the user has read it.
+fn job_stopped(ctx: &Context, app: &mut App) {
+    let Some(why) = app.job_stopped.clone() else { return };
+    let (mut open, mut ok, mut go_on) = (true, false, false);
+    egui::Window::new(tr("The job stopped")).open(&mut open).collapsible(false).resizable(false).max_width(fit_w(ctx)).default_width(430.0).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
+        ui.label(why);
+        ui.add_space(6.0);
+        ui.label(tr("Check that the beam is off before you reach into the laser."));
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ok = ui.button(tr("OK")).clicked();
+            go_on = app.unfinished.is_some() && ui.button(tr("Continue it…")).on_hover_text(tr("Shows in the preview where it stopped. Nothing burns yet.")).clicked();
+        });
+    });
+    if go_on {
+        app.show_unfinished();
+    }
+    if ok || go_on || !open {
+        app.job_stopped = None;
     }
 }
 
@@ -512,8 +535,15 @@ fn settings(ctx: &Context, app: &mut App) {
             ui.label(tr("Origin")).on_hover_text(tr("Where the laser's (0, 0) is"));
             ui.vertical(|ui| {
                 ui.set_max_width(300.0);
-                save |= origin_picker(ui, &mut d.origin);
-                let what = if d.controller.family() == crate::gcode::Family::GCode {
+                let ruida = d.controller == crate::gcode::Controller::Ruida;
+                let mut spot = d.zero_at();
+                if origin_picker(ui, &mut spot, !ruida) {
+                    *(if ruida { &mut d.ruida_origin } else { &mut d.origin }) = spot;
+                    save = true;
+                }
+                let what = if ruida {
+                    tr("Match your laser: the corner the head goes to when it homes. Jobs are sent and saved counting from there. With the wrong corner they burn mirrored, on the other side of the bed: check it with Frame.")
+                } else if d.controller.family() == crate::gcode::Family::GCode {
                     tr("Match your laser: where it says X 0 Y 0 (usually where it homes). G-code is sent and saved counting from there. Your design stays where it is on the bed.")
                 } else {
                     tr("Only changes how the rulers, the cursor and Properties count. This laser keeps its own home and coordinates, so jobs burn in the same place.")
@@ -619,7 +649,7 @@ fn settings(ctx: &Context, app: &mut App) {
             }
             if d.controller == crate::gcode::Controller::Ruida {
                 ui.label(tr("IP address"));
-                save |= ui.add(egui::TextEdit::singleline(&mut d.ip).hint_text("e.g. 192.168.1.100")).on_hover_text(tr("The address shown on the controller's panel (Ruida listens on UDP port 50200)")).changed();
+                save |= ui.add(egui::TextEdit::singleline(&mut d.ip).hint_text("e.g. 192.168.1.100")).on_hover_text(tr("The address shown on the controller's panel (Ruida listens on UDP port 50200). For the USB cable, choose the port in the Laser panel.")).changed();
                 ui.end_row();
             }
             if d.controller == crate::gcode::Controller::EzCad2 {
@@ -636,11 +666,23 @@ fn settings(ctx: &Context, app: &mut App) {
             if d.controller.family() != crate::gcode::Family::GCode {
                 return;
             }
+            if d.controller == crate::gcode::Controller::Snapmaker2 {
+                ui.label(tr("Laser module"));
+                egui::ComboBox::from_id_salt("snap_module").selected_text(d.snap_module.label()).width(260.0).show_ui(ui, |ui| {
+                    for m in crate::gcode::SnapModule::ALL {
+                        save |= ui.selectable_value(&mut d.snap_module, m, m.label()).changed();
+                    }
+                });
+                ui.end_row();
+            }
             ui.label(tr("Max S value"));
             save |= ui.add(crate::settings::num(&mut d.s_max).range(1.0..=100000.0)).on_hover_text(tr("GRBL $30 — usually 1000; Marlin 255")).changed();
             ui.end_row();
             ui.label(tr("Travel speed"));
             save |= ui.add(u.speed(&mut d.rapid_speed, 1.0, 2000.0, 1.0)).changed();
+            ui.end_row();
+            ui.label(tr("Sending"));
+            save |= ui.add_enabled(d.controller.is_buffered(), egui::Checkbox::new(&mut d.buffered, tr("Several lines at a time"))).on_hover_text(tr("Keeps the laser supplied, so engraving with many short moves is faster and smoother. Switch it off if jobs stop with errors that make no sense: some USB adapters lose characters. Takes effect the next time you connect.")).changed();
             ui.end_row();
             ui.label(tr("Z axis"));
             save |= ui.checkbox(&mut d.has_z, tr("The controller moves the head up and down")).on_hover_text(tr("Shows Z buttons in the Laser panel, to set the focus")).changed();
@@ -681,8 +723,8 @@ fn settings(ctx: &Context, app: &mut App) {
 }
 
 /// The laser's (0, 0): a 3 × 3 grid where the four corners and the center can be picked. Returns whether
-/// it changed.
-fn origin_picker(ui: &mut egui::Ui, origin: &mut [u8; 2]) -> bool {
+/// it changed. `center`: offer the center too.
+fn origin_picker(ui: &mut egui::Ui, origin: &mut [u8; 2], center: bool) -> bool {
     let mut changed = false;
     let now = crate::gcode::valid_origin(*origin);
     egui::Grid::new("origin_picker").spacing(vec2(2.0, 2.0)).show(ui, |ui| {
@@ -691,7 +733,7 @@ fn origin_picker(ui: &mut egui::Ui, origin: &mut [u8; 2]) -> bool {
             for x in [0u8, 1, 2] {
                 let spot = [x, y];
                 // the middle of an edge isn't offered
-                if crate::gcode::valid_origin(spot) != spot {
+                if crate::gcode::valid_origin(spot) != spot || (spot == [1, 1] && !center) {
                     ui.label("");
                     continue;
                 }
@@ -838,11 +880,36 @@ fn trace(ctx: &Context, app: &mut App) {
     }
 }
 
+/// The AI key: entered once, then only shown as saved. Returns a new key to save (empty: forget it).
+fn key_field(ui: &mut egui::Ui, ai: &crate::settings::AiConfig, draft: &mut String, saving: bool, hint: &str) -> Option<String> {
+    let mut out = None;
+    ui.horizontal(|ui| {
+        if saving {
+            ui.spinner();
+            ui.label(tr("Saving…"));
+        } else if ai.key_stored || !ai.api_key.is_empty() {
+            ui.label(tr("Saved"));
+            if ui.button(tr("Forget it")).on_hover_text(tr("Removes the key from this computer")).clicked() {
+                out = Some(String::new());
+            }
+        } else {
+            let r = ui.add(egui::TextEdit::singleline(draft).password(true).hint_text(hint));
+            let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if (ui.add_enabled(!draft.trim().is_empty(), egui::Button::new(tr("Save"))).clicked() || enter) && !draft.trim().is_empty() {
+                out = Some(std::mem::take(draft).trim().to_string());
+            }
+        }
+    });
+    out
+}
+
 /// AI provider settings, shared by Settings and the AI Outline window. Returns true if anything changed.
 pub fn ai_settings_ui(ui: &mut egui::Ui, app: &mut App) -> bool {
     use crate::settings::AiProvider;
     let mut changed = false;
     ui.label(RichText::new(tr("Optional. The built-in tracers are open source and work offline; an AI tool can help with photos where a brightness trace isn't enough.")).size(11.5));
+    let mut new_key = None;
+    let saving = app.key_saving.is_some();
     let ai = &mut app.settings.ai;
     egui::ComboBox::from_id_salt("ai_provider").selected_text(ai.provider.label()).width(320.0).show_ui(ui, |ui| {
         for p in AiProvider::ALL {
@@ -853,7 +920,7 @@ pub fn ai_settings_ui(ui: &mut egui::Ui, app: &mut App) -> bool {
         match ai.provider {
             AiProvider::Anthropic => {
                 ui.label(tr("API key"));
-                changed |= ui.add(egui::TextEdit::singleline(&mut ai.api_key).password(true).hint_text(tr("leave empty to use ANTHROPIC_API_KEY"))).changed();
+                new_key = key_field(ui, ai, &mut app.key_draft, saving, tr("leave empty to use ANTHROPIC_API_KEY"));
                 ui.end_row();
                 ui.label(tr("Model"));
                 changed |= ui.add(egui::TextEdit::singleline(&mut ai.anthropic_model).hint_text(tr("claude-opus-5-5"))).changed();
@@ -867,7 +934,7 @@ pub fn ai_settings_ui(ui: &mut egui::Ui, app: &mut App) -> bool {
                 changed |= ui.add(egui::TextEdit::singleline(&mut ai.openai_model).hint_text(tr("e.g. gpt-5, llava, qwen2.5-vl"))).changed();
                 ui.end_row();
                 ui.label(tr("API key"));
-                changed |= ui.add(egui::TextEdit::singleline(&mut ai.api_key).password(true).hint_text(tr("not needed for local servers"))).changed();
+                new_key = key_field(ui, ai, &mut app.key_draft, saving, tr("not needed for local servers"));
                 ui.end_row();
             }
             AiProvider::Mcp => {
@@ -884,7 +951,13 @@ pub fn ai_settings_ui(ui: &mut egui::Ui, app: &mut App) -> bool {
             }
         }
     });
-    if app.settings.ai.provider != AiProvider::Mcp && !app.settings.ai.api_key.is_empty() {
+    if let Some(k) = new_key {
+        app.save_ai_key(k, Some(ui.ctx().clone()));
+        changed = true;
+    }
+    if app.settings.ai.provider != AiProvider::Mcp && app.settings.ai.key_stored {
+        ui.label(RichText::new(tr("The key is in this computer's password store.")).size(10.5));
+    } else if app.settings.ai.provider != AiProvider::Mcp && !app.settings.ai.api_key.is_empty() {
         ui.label(RichText::new(tr("The key is saved in your BurnCraft settings file on this computer.")).size(10.5));
     }
     ui.label(RichText::new(tr("BurnCraft is also an MCP server: run “burncraft --mcp” so an assistant can trace images and add outlines to projects.")).size(10.5));
@@ -1910,10 +1983,25 @@ fn camera(ctx: &Context, app: &mut App) {
         ui.horizontal_wrapped(|ui| {
             ui.label(tr("Source"));
             #[cfg(not(target_arch = "wasm32"))]
-            for dev in crate::camera::usb_cameras() {
-                let src = format!("usb:{dev}");
-                if ui.selectable_label(app.settings.camera.source == src, &dev).on_hover_text(tr("USB camera")).clicked() {
-                    start = Some(src);
+            {
+                match app.cameras.get_or_insert_with(|| crate::camera::Cameras::look(ui.ctx().clone())).found() {
+                    None => {
+                        ui.spinner();
+                    }
+                    Some(Ok(l)) => {
+                        for dev in l {
+                            let src = format!("usb:{dev}");
+                            if ui.selectable_label(app.settings.camera.source == src, &dev).on_hover_text(tr("USB camera")).clicked() {
+                                start = Some(src);
+                            }
+                        }
+                    }
+                    Some(Err(e)) => {
+                        ui.label(RichText::new(e).color(Color32::from_rgb(235, 90, 80)));
+                    }
+                }
+                if crate::panels::icon_button(ui, crate::icons::Icon::Refresh, 16.0).on_hover_text(tr("Look for cameras again")).clicked() {
+                    app.cameras = None;
                 }
             }
             if ui.button(tr("Photo…")).on_hover_text(tr("Use a photo of the bed (taken from where the camera would be)")).clicked() {

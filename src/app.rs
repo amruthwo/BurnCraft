@@ -329,6 +329,17 @@ pub struct App {
     pub job_started: Option<f64>,
     pub job_estimate: f64,
     pub job_finished_after: Option<f64>,
+    /// Why the laser stopped in the middle of a job, until the user has read it.
+    pub job_stopped: Option<String>,
+    /// The job being burned: its G-code, where it was put on the laser, and how many lines have been sent.
+    pub burning: Option<Unfinished>,
+    /// A job that was interrupted, to go on with (`Action::StartHere`).
+    pub unfinished: Option<Unfinished>,
+    /// Quitting while a job was running: when Stop was sent. BurnCraft closes once the laser has stopped.
+    pub quitting: Option<f64>,
+    /// Held during a job, so that the computer doesn't go to sleep.
+    #[cfg(not(target_arch = "wasm32"))]
+    awake: Option<crate::awake::Awake>,
     pub invert_bed: bool,
     /// All project tabs; the active one's slot is `None` (its data lives in the fields above).
     pub tabs: Vec<Option<DocTab>>,
@@ -368,6 +379,11 @@ pub struct App {
     /// A job or command being sent to a K40 over USB.
     #[cfg(usb_lasers)]
     pub usb_job: Option<crate::k40::usb::Running>,
+    /// The USB cameras to choose from, once the camera window has asked for them.
+    pub cameras: Option<crate::camera::Cameras>,
+    /// The AI key being typed, and one on its way to the password store.
+    pub key_draft: String,
+    pub key_saving: Option<crate::secrets::Saving>,
     /// The camera reading pictures in the background.
     #[cfg(not(target_arch = "wasm32"))]
     pub camera: Option<crate::camera::Capture>,
@@ -535,6 +551,12 @@ impl App {
             job_started: None,
             job_estimate: 0.0,
             job_finished_after: None,
+            job_stopped: None,
+            quitting: None,
+            burning: None,
+            unfinished: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            awake: None,
             invert_bed: false,
             tabs: vec![None],
             active_tab: 0,
@@ -561,6 +583,9 @@ impl App {
             offset_opts: Default::default(),
             win_vartext: false,
             win_camera: false,
+            cameras: None,
+            key_draft: String::new(),
+            key_saving: None,
             #[cfg(usb_lasers)]
             usb_job: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -784,8 +809,9 @@ impl App {
             // the R1 only takes files, sent by Bambu Suite
             Action::LaserStart | Action::LaserFrame | Action::LaserHome | Action::LaserPause if self.settings.device.controller == gcode::Controller::BambuR1 => false,
             Action::LaserConnect if self.settings.device.controller == gcode::Controller::BambuR1 => self.laser.connected,
-            // a Ruida is reached over the network for each command, so there's nothing to connect first
-            Action::LaserHome | Action::LaserPause | Action::LaserStop if self.settings.device.controller == gcode::Controller::Ruida => !cfg!(target_arch = "wasm32") && !self.settings.device.ip.trim().is_empty(),
+            Action::StartHere => self.preview_on && self.laser.connected && !self.job_running() && self.preview_t < 0.999 && self.settings.device.controller.support() == gcode::Support::Full,
+            // a Ruida is reached anew for each command, so there's nothing to connect first
+            Action::LaserHome | Action::LaserPause | Action::LaserStop if self.settings.device.controller == gcode::Controller::Ruida => !cfg!(target_arch = "wasm32") && !self.settings.device.ruida_place().is_empty(),
             Action::LaserHome | Action::LaserPause | Action::LaserStop => self.laser.connected,
             Action::LaserStart | Action::LaserFrame => !self.doc.shapes.is_empty(),
             Action::Preview | Action::ExportGcode | Action::PreviewPlay => !self.doc.shapes.is_empty(),
@@ -1063,7 +1089,7 @@ impl App {
                 let d = devs[0].clone();
                 let keep_port = std::mem::take(&mut self.settings.device.port);
                 let keep_macros = std::mem::take(&mut self.settings.device.macros);
-                self.settings.device = crate::gcode::Device { port: keep_port, macros: keep_macros, has_z: self.settings.device.has_z, origin: if d.controller == gcode::Controller::BambuR1 { [0, 0] } else { self.settings.device.origin }, ..d };
+                self.settings.device = crate::gcode::Device { port: keep_port, macros: keep_macros, has_z: self.settings.device.has_z, ruida_origin: self.settings.device.ruida_origin, ruida_usb: self.settings.device.ruida_usb && d.ip.is_empty(), origin: if d.controller == gcode::Controller::BambuR1 { [0, 0] } else { self.settings.device.origin }, ..d };
                 self.save_settings(now);
                 self.touch();
                 let more = if devs.len() > 1 { tf!(" ({0} more in the file)", 0 = devs.len() - 1) } else { String::new() };
@@ -1345,14 +1371,15 @@ impl App {
         true
     }
 
-    /// Start, Frame, Home, Pause and Stop on a Ruida controller, over the network.
+    /// Start, Frame, Home, Pause and Stop on a Ruida controller, over the network or its USB cable.
     fn ruida_action(&mut self, a: Action, now: f64) {
         use crate::ruida::{self, Ask};
-        let has_ip = !self.settings.device.ip.trim().is_empty();
+        let ready = !self.settings.device.ruida_place().is_empty();
+        let usb = self.settings.device.ruida_usb;
         match a {
             Action::LaserStop | Action::LaserPause => {
-                if !has_ip {
-                    self.error(tr("Enter the Ruida controller's IP address first (Laser panel)."), now);
+                if !ready {
+                    self.error(if usb { tr("Choose the Ruida's USB port first (Laser panel).") } else { tr("Enter the Ruida controller's IP address first (Laser panel).") }, now);
                     return;
                 }
                 self.ruida_ask(if a == Action::LaserStop { Ask::Stop } else { Ask::Pause });
@@ -1365,10 +1392,10 @@ impl App {
             return;
         }
         if a == Action::LaserHome {
-            if has_ip {
+            if ready {
                 self.net_job = Some(ruida::home(&self.settings.device));
             } else {
-                self.error(tr("Enter the Ruida controller's IP address first (Laser panel)."), now);
+                self.error(if usb { tr("Choose the Ruida's USB port first (Laser panel).") } else { tr("Enter the Ruida controller's IP address first (Laser panel).") }, now);
             }
             return;
         }
@@ -1378,10 +1405,10 @@ impl App {
             self.error(tr("Nothing to burn: no layer with Burn switched on has shapes inside the bed."), now);
             return;
         }
-        if !has_ip {
+        if !ready {
             self.job = Some(job);
             self.preview_on = true;
-            self.error(tr("Enter the Ruida controller's IP address in Settings → Laser, or use Save G-code to make an .rd file."), now);
+            self.error(if usb { tr("Choose the Ruida's USB port in the Laser panel, or use Save G-code to make an .rd file.") } else { tr("Enter the Ruida controller's IP address in Settings → Laser, or use Save G-code to make an .rd file.") }, now);
             return;
         }
         if job.skipped_outside > 0 {
@@ -1393,12 +1420,12 @@ impl App {
             return;
         }
         self.net_job = Some(ruida::send(&job, &self.settings.device));
-        self.toast(tf!("Sending the job to {0} …", 0 = self.settings.device.ip), now);
+        self.toast(tf!("Sending the job to {0} …", 0 = self.settings.device.ruida_place()), now);
         self.job = Some(job);
         self.advance_variable_text(now);
     }
 
-    /// Pause, resume or stop a Ruida: through the transfer under way (it has the network port), or on its own.
+    /// Pause, resume or stop a Ruida: through the transfer under way (it has the port), or on its own.
     pub fn ruida_ask(&mut self, a: crate::ruida::Ask) {
         use crate::ruida::{self, Ask};
         if self.net_job.as_ref().is_some_and(|r| r.ask(a)) {
@@ -1501,6 +1528,171 @@ impl App {
             vec![format!("$J=G91 G21 X{dx:.3} Y{dy:.3} F3000")]
         };
         self.send_gcode(lines, now);
+    }
+
+    pub fn connect_laser(&mut self) {
+        let d = &self.settings.device;
+        self.laser.send(Cmd::Connect { port: d.port.clone(), baud: d.baud, marlin: d.controller.is_marlin(), buffered: d.buffered && d.controller.is_buffered() });
+    }
+
+    /// Is a job (or a frame) under way that needs BurnCraft to keep sending? A job a Ruida or K40 already has
+    /// completely doesn't: the laser finishes it by itself.
+    pub fn job_running(&self) -> bool {
+        #[cfg(usb_lasers)]
+        if self.usb_job.as_ref().is_some_and(|r| r.result.lock().is_ok_and(|g| g.is_none())) {
+            return true;
+        }
+        let (sent, total) = self.laser.progress;
+        self.net_job.as_ref().is_some_and(|r| !r.over() && !r.sent.load(std::sync::atomic::Ordering::SeqCst)) || (self.laser.connected && (self.job_started.is_some() || sent < total))
+    }
+
+    /// Put the AI key in the system's password store (empty: forget it). In the browser it stays with the
+    /// other settings.
+    pub fn save_ai_key(&mut self, key: String, ctx: Option<egui::Context>) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.key_saving = Some(crate::secrets::Saving::start(key, ctx));
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = ctx;
+            self.settings.ai.api_key = key;
+        }
+    }
+
+    /// Every frame: is the AI key where it should be?
+    pub fn watch_ai_key(&mut self, ctx: &egui::Context, now: f64) {
+        let ai = &mut self.settings.ai;
+        let Some(s) = &self.key_saving else {
+            // a key from before 0.2.0, or one written into the settings file by hand
+            if cfg!(not(target_arch = "wasm32")) && !ai.api_key.is_empty() && !ai.key_in_file {
+                let k = ai.api_key.clone();
+                self.save_ai_key(k, Some(ctx.clone()));
+            }
+            return;
+        };
+        let Some(r) = s.result() else { return };
+        let key = self.key_saving.take().map(|s| s.key).unwrap_or_default();
+        match r {
+            Ok(()) => (ai.key_stored, ai.key_in_file, ai.api_key) = (!key.is_empty(), false, String::new()),
+            Err(e) if key.is_empty() => {
+                // it couldn't be taken out, but it won't be used any more
+                (ai.key_stored, ai.key_in_file, ai.api_key) = (false, false, String::new());
+                self.error(tf!("BurnCraft no longer uses the key, but couldn't remove it from the password store ({e}).", e = e), now);
+            }
+            Err(e) => {
+                let told = ai.key_in_file;
+                (ai.key_stored, ai.key_in_file, ai.api_key) = (false, true, key);
+                if !told {
+                    self.error(tf!("This computer's password store can't be used ({e}). The API key is in BurnCraft's settings file instead, where other programs can read it.", e = e), now);
+                }
+            }
+        }
+        let _ = self.settings.save();
+    }
+
+    /// Show where the interrupted job stopped, in the preview.
+    pub fn show_unfinished(&mut self) {
+        let Some(u) = &self.unfinished else { return };
+        self.preview_t = u.stopped_at as f32;
+        self.job = Some(u.job.clone());
+        self.preview_on = true;
+        self.preview_playing = false;
+        self.side_tab = SideTab::Laser;
+        self.show_right = true;
+    }
+
+    /// Burn the job from where the preview's slider is.
+    fn start_here(&mut self, now: f64) {
+        // an interrupted job goes on exactly as it was, wherever the design has gone since
+        let shown = self.job.take();
+        let (job, place) = match (&self.unfinished, &shown) {
+            (Some(u), Some(j)) if u.job.gcode == j.gcode => (u.job.clone(), u.place.clone()),
+            _ => {
+                let place = match self.job_placement(false) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        self.job = shown;
+                        return self.error(e, now);
+                    }
+                };
+                let job = self.machine_job_at(&place);
+                // where the head starts can change the order: then the slider points at something else
+                let same = shown.is_some_and(|s| s.moves.len() == job.moves.len() && s.moves.iter().zip(&job.moves).all(|(a, b)| a.layer == b.layer && a.power == b.power && ((a.to - a.from) - (b.to - b.from)).len() < 0.01 || a.power == 0.0 && b.power == 0.0));
+                if !same {
+                    self.job = Some(job);
+                    return self.error(tr("The preview now shows the job as it will burn from here. Check the slider, then press Start from Here again."), now);
+                }
+                (job, place)
+            }
+        };
+        let n = (job.moves.len() as f32 * self.preview_t) as usize;
+        let Some((gcode, first)) = gcode::rest_of(&job.gcode, n) else {
+            self.job = Some(job);
+            return self.error(tr("This job can't be started part-way."), now);
+        };
+        self.warn_if_not_homed(now);
+        let lines: Vec<String> = gcode.lines().map(String::from).collect();
+        let left: f64 = job.moves[first..].iter().map(|m| m.from.dist(m.to) / m.speed.max(0.1)).sum();
+        let total = lines.iter().filter(|l| !l.trim().is_empty() && !l.starts_with(';')).count();
+        if self.send_placed(lines, &job, &place, now) {
+            self.toast(tf!("Job started — about {0}", 0 = fmt_time(left)), now);
+            self.started(Unfinished { job: job.clone(), gcode, first, place, sent: 0, stopped_at: 0.0 }, left, total, now);
+            self.preview_on = false;
+        }
+        self.job = Some(job);
+    }
+
+    /// A job was sent to the G-code laser.
+    fn started(&mut self, what: Unfinished, seconds: f64, lines: usize, now: f64) {
+        self.job_started = Some(now);
+        self.job_estimate = seconds;
+        self.job_finished_after = None;
+        self.unfinished = None;
+        self.laser.progress = (0, lines);
+        // after a stop the laser forgets a moved origin, so such a job can't go on in the same place
+        self.burning = (!self.laser.g92).then_some(what);
+    }
+
+    /// The job ended before it was done.
+    fn interrupted(&mut self) {
+        self.unfinished = self.burning.take().filter(|u| u.sent > 0).map(|u| Unfinished { stopped_at: u.part(), ..u });
+    }
+
+    /// Every frame: has the job ended, well or badly? Keeps the computer awake until then.
+    pub fn watch_job(&mut self, now: f64) {
+        let (sent, total) = self.laser.progress;
+        if let Some(b) = self.burning.as_mut().filter(|_| total > 0) {
+            b.sent = b.sent.max(sent);
+        }
+        if let Some((why, during)) = self.laser.stopped.take() {
+            let started = !self.settings.device.controller.is_usb_laser() && self.job_started.take().is_some();
+            if during || started {
+                self.interrupted();
+                self.job_stopped = Some(why);
+            } else {
+                self.error(why, now);
+            }
+        }
+        if std::mem::take(&mut self.laser.origin_lost) {
+            self.error(tr("The laser forgot the origin you set, as it does after a stop or restart. Set it again before the next job."), now);
+        }
+        if let Some(t) = self.job_started.filter(|_| !self.settings.device.controller.is_usb_laser()) {
+            if !self.laser.connected {
+                self.job_started = None;
+                self.interrupted();
+            } else if total > 0 && sent >= total && self.laser.state.starts_with("Idle") && now - t > 1.0 {
+                self.job_finished_after = Some(now - t);
+                self.job_started = None;
+                self.burning = None;
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        match (self.job_running(), self.awake.is_some()) {
+            (true, false) if self.screenshot.is_none() && !cfg!(test) => self.awake = Some(crate::awake::Awake::new()),
+            (false, true) => self.awake = None,
+            _ => {}
+        }
     }
 
     /// Raise (+) or lower (-) the head. BurnCraft doesn't know how far it may go.
@@ -1829,7 +2021,7 @@ impl App {
         let d = &self.settings.device;
         let reaches_a_laser = match a {
             Action::ExportGcode => true,
-            Action::LaserStart | Action::LaserFrame => if d.controller == gcode::Controller::Ruida { !d.ip.trim().is_empty() } else { self.laser.connected },
+            Action::LaserStart | Action::LaserFrame | Action::StartHere => if d.controller == gcode::Controller::Ruida { !d.ruida_place().is_empty() } else { self.laser.connected },
             _ => false,
         };
         reaches_a_laser && d.controller.untested() && !self.settings.untested_ok.iter().any(|c| c == d.controller.id())
@@ -2152,7 +2344,7 @@ impl App {
                     self.ports = Laser::ports();
                     self.toast(tr("Choose the laser's port in the Laser panel, then press Connect."), now);
                 } else {
-                    self.laser.send(Cmd::Connect { port: self.settings.device.port.clone(), baud: self.settings.device.baud, marlin: self.settings.device.controller.is_marlin() });
+                    self.connect_laser();
                 }
             }
             Action::LaserStart | Action::LaserFrame | Action::LaserHome | Action::LaserPause | Action::LaserStop if self.settings.device.controller == gcode::Controller::Ruida => self.ruida_action(a, now),
@@ -2341,10 +2533,8 @@ impl App {
                     return;
                 }
                 self.toast(tf!("Job started — about {0}", 0 = fmt_time(job.seconds)), now);
-                self.job_started = Some(now);
-                self.job_estimate = job.seconds;
-                self.job_finished_after = None;
-                self.laser.progress = (0, job.gcode.lines().filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with(';')).count());
+                let lines = job.gcode.lines().filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with(';')).count();
+                self.started(Unfinished { gcode: job.gcode.clone(), job: job.clone(), first: 0, place, sent: 0, stopped_at: 0.0 }, job.seconds, lines, now);
                 self.job = Some(job);
                 self.advance_variable_text(now);
             }
@@ -2352,8 +2542,11 @@ impl App {
                 let paused = self.laser.state.starts_with("Hold");
                 self.laser.send(Cmd::Realtime(if paused { b'~' } else { b'!' }));
             }
+            Action::StartHere => self.start_here(now),
             Action::LaserStop => {
-                self.job_started = None;
+                if self.job_started.take().is_some() {
+                    self.interrupted();
+                }
                 self.laser.progress = (0, 0);
                 if self.settings.device.controller.is_marlin() {
                     self.laser.send(Cmd::Realtime(0x18));
@@ -3002,6 +3195,31 @@ pub fn demo_document(dev: &gcode::Device) -> Document {
     d
 }
 
+/// A job on its way to a G-code laser, or what's known of one that was interrupted.
+#[derive(Clone)]
+pub struct Unfinished {
+    /// The whole job.
+    pub job: gcode::Job,
+    /// What was sent: all of it, or the rest from move `first` on.
+    pub gcode: String,
+    pub first: usize,
+    pub place: gcode::Placement,
+    /// Lines the laser was sent.
+    pub sent: usize,
+    /// Once it was interrupted: how far it got (`part`).
+    pub stopped_at: f64,
+}
+
+impl Unfinished {
+    /// How far the job got (0 to 1). The laser had up to about 40 lines that it hadn't burned yet, so it's
+    /// taken to be a little less: burning a few moves twice is better than a gap.
+    fn part(&self) -> f64 {
+        const NOT_BURNED: usize = 40;
+        let at = self.first + gcode::move_at_line(&self.gcode, self.sent).saturating_sub(NOT_BURNED);
+        at as f64 / self.job.moves.len().max(1) as f64
+    }
+}
+
 /// Timing of the job that is burning: (estimated total, elapsed, remaining, fraction done).
 /// G-code for a Z jog. Slow: there may be little room under the head.
 fn z_lines(dz: f64, marlin: bool) -> Vec<String> {
@@ -3023,6 +3241,74 @@ pub fn job_timing(app: &App, now: f64) -> Option<(f64, f64, f64, f64)> {
     let w = ((frac - 0.02) / 0.2).clamp(0.0, 1.0);
     let remaining = if by_pace.is_finite() { by_estimate * (1.0 - w) + by_pace * w } else { by_estimate };
     Some((app.job_estimate, elapsed, remaining.max(0.0), frac))
+}
+
+#[cfg(test)]
+mod job_end_tests {
+    use crate::laser::Event;
+
+    fn burning() -> super::App {
+        let mut app = super::App::new(crate::settings::Settings::default());
+        app.laser.apply(Event::Connected("test".into()));
+        app.job_started = Some(0.0);
+        app.laser.apply(Event::Progress { sent: 10, total: 10 });
+        app
+    }
+
+    #[test]
+    fn a_job_ends_when_the_laser_is_idle_whatever_tab_is_open() {
+        let mut app = burning();
+        app.laser.state = "Run".into();
+        app.watch_job(5.0);
+        assert!(app.job_running() && app.job_started.is_some());
+        app.laser.state = "Idle".into();
+        app.watch_job(9.0);
+        assert!(!app.job_running() && app.job_finished_after == Some(9.0));
+    }
+
+    #[test]
+    fn an_interrupted_job_goes_on_where_it_stopped() {
+        let mut app = burning();
+        app.doc = super::demo_document(&app.settings.device);
+        app.doc.shapes.retain(|s| !s.is_bitmap());
+        let place = crate::gcode::Placement::absolute(&app.settings.device);
+        let job = app.machine_job_at(&place);
+        let n = job.gcode.lines().filter(|l| !l.starts_with(';')).count();
+        app.started(super::Unfinished { gcode: job.gcode.clone(), job, first: 0, place, sent: 0, stopped_at: 0.0 }, 60.0, n, 0.0);
+        app.laser.apply(Event::Progress { sent: n / 2, total: n });
+        app.watch_job(5.0);
+        app.laser.apply(Event::Progress { sent: 0, total: 0 });
+        app.laser.apply(Event::Stopped { why: "error:20".into(), during: true });
+        app.watch_job(6.0);
+        let at = app.unfinished.as_ref().unwrap().stopped_at;
+        assert!(at > 0.35 && at < 0.5, "{at}");
+        app.show_unfinished();
+        app.doc.shapes.clear();
+        assert!(app.enabled(crate::actions::Action::StartHere));
+        app.start_here(7.0);
+        let b = app.burning.as_ref().unwrap();
+        assert!(b.first > 0 && b.first as f64 <= at * b.job.moves.len() as f64 && !app.preview_on && app.unfinished.is_none());
+        // stopped again: counted from the start of the whole job
+        app.laser.apply(Event::Progress { sent: 200, total: n / 2 });
+        app.watch_job(8.0);
+        app.laser.apply(Event::Stopped { why: "ALARM:1".into(), during: true });
+        app.watch_job(9.0);
+        assert!(app.unfinished.as_ref().unwrap().stopped_at > at * 0.9);
+    }
+
+    #[test]
+    fn an_alarm_during_the_last_moves_is_a_stopped_job() {
+        let mut app = burning();
+        // everything was sent, so for the link it's no longer in a job
+        app.laser.apply(Event::Stopped { why: "ALARM:1".into(), during: false });
+        app.watch_job(5.0);
+        assert!(!app.job_running() && app.job_stopped.as_deref() == Some("ALARM:1") && app.job_finished_after.is_none());
+        // the same alarm with nothing going on is only a message
+        app.job_stopped = None;
+        app.laser.apply(Event::Stopped { why: "ALARM:9".into(), during: false });
+        app.watch_job(6.0);
+        assert!(app.job_stopped.is_none() && !app.toasts.is_empty());
+    }
 }
 
 #[cfg(test)]
@@ -3123,6 +3409,12 @@ mod ruida_tests {
         for a in [Action::LaserStop, Action::LaserPause, Action::LaserHome] {
             assert!(!app(" ").enabled(a));
             assert!(app("192.0.2.1").enabled(a));
+            // over USB the port counts, not an address left from before
+            let mut usb = app("192.0.2.1");
+            usb.settings.device.ruida_usb = true;
+            assert!(!usb.enabled(a));
+            usb.settings.device.port = "COM3".into();
+            assert!(usb.enabled(a));
         }
     }
 

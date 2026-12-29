@@ -20,6 +20,8 @@ thread_local! {
     static STARTED: Cell<bool> = Cell::new(false);
     /// A port is open: only then is the screen kept awake.
     static LINKED: Cell<bool> = Cell::new(false);
+    /// A job is being sent: the browser asks before the page is closed or reloaded.
+    static IN_JOB: Cell<bool> = Cell::new(false);
     static CONTEXT: RefCell<Option<egui::Context>> = RefCell::new(None);
 }
 
@@ -29,6 +31,7 @@ pub fn start() {
         return;
     }
     watch_visibility();
+    ask_before_leaving();
     spawn_local(driver());
     spawn_local(async {
         let Some(serial) = serial() else {
@@ -108,13 +111,13 @@ async fn driver() {
     loop {
         while let Some(c) = COMMANDS.with(|q| q.borrow_mut().pop_front()) {
             match c {
-                Cmd::Connect { baud, marlin, .. } => {
+                Cmd::Connect { baud, marlin, buffered, .. } => {
                     close(&mut open, &mut waiting).await;
                     link.clear();
                     match open_port(baud).await {
                         Ok(o) => {
                             open = Some(o);
-                            link.connect(marlin);
+                            link.connect(marlin, buffered);
                             LINKED.with(|l| l.set(true));
                             emit(Event::Connected(port_label()));
                             spawn_local(hold_wake_lock());
@@ -123,6 +126,9 @@ async fn driver() {
                     }
                 }
                 Cmd::Disconnect => {
+                    if let Some(o) = &open {
+                        let _ = write(&o.writer, link.goodbye()).await;
+                    }
                     close(&mut open, &mut waiting).await;
                     link.clear();
                     emit(Event::Disconnected(tr("Disconnected").into()));
@@ -139,8 +145,13 @@ async fn driver() {
         }
         let mut lost = false;
         if let Some(o) = &open {
-            if let Some(line) = link.next(&mut out) {
-                lost = write(&o.writer, format!("{line}\n").as_bytes()).await.is_err();
+            let mut bytes = link.take_raw();
+            while let Some(line) = link.next(&mut out) {
+                bytes.extend(line.as_bytes());
+                bytes.push(b'\n');
+            }
+            if !bytes.is_empty() {
+                lost = write(&o.writer, &bytes).await.is_err();
             }
             if !lost && now() - last_status > 250.0 {
                 if let Some(q) = link.poll() {
@@ -149,8 +160,10 @@ async fn driver() {
                 last_status = now();
             }
         }
+        IN_JOB.with(|j| j.set(link.in_job()));
         if lost {
             close(&mut open, &mut waiting).await;
+            link.lost(&mut out);
             emit(Event::Disconnected(tr("Connection lost: the laser was unplugged, switched off, or another program took the port.").into()));
         }
         // wait for the laser's next bytes (an object, `{done, value}`), or the tick: no timer in the data path
@@ -171,6 +184,7 @@ async fn driver() {
                 waiting = None;
                 if field(&v, "done").as_bool().unwrap_or(false) {
                     close(&mut open, &mut waiting).await;
+                    link.lost(&mut out);
                     emit(Event::Disconnected(tr("The serial port was closed.").into()));
                 } else {
                     let value = field(&v, "value");
@@ -182,6 +196,7 @@ async fn driver() {
             Ok(_) => {} // the tick: nothing arrived from the laser
             Err(e) => {
                 close(&mut open, &mut waiting).await;
+                link.lost(&mut out);
                 emit(Event::Disconnected(tf!("Connection lost: {0}", 0 = text(&e))));
             }
         }
@@ -268,6 +283,19 @@ fn watch_visibility() {
         }
     });
     let _ = doc.add_event_listener_with_callback("visibilitychange", cb.as_ref().unchecked_ref());
+    cb.forget();
+}
+
+/// Closing the page in the middle of a job would leave the laser without commands, maybe with the beam on.
+fn ask_before_leaving() {
+    let Some(w) = web_sys::window() else { return };
+    let cb = Closure::<dyn FnMut(web_sys::Event)>::new(|e: web_sys::Event| {
+        if IN_JOB.with(|j| j.get()) {
+            e.prevent_default();
+            let _ = js_sys::Reflect::set(&e, &"returnValue".into(), &"1".into());
+        }
+    });
+    let _ = w.add_event_listener_with_callback("beforeunload", cb.as_ref().unchecked_ref());
     cb.forget();
 }
 

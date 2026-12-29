@@ -1,6 +1,6 @@
 [package]
 name = "burncraft"
-version = "0.1.9"
+version = "0.2.0"
 edition = "2021"
 description = "BurnCraft: an open-source laser design and control app (LightBurn-compatible projects)"
 readme = "README.md"
@@ -44,6 +44,8 @@ eframe = { version = "0.37", default-features = false, features = ["glow", "defa
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 serialport = { version = "4.10", default-features = false }
 ureq = { version = "3", features = ["json"] }
+# The AI key goes in the system's password store.
+keyring = { version = "3.6.3", default-features = false, features = ["async-secret-service", "async-io", "crypto-rust", "windows-native", "apple-native"] }
 # Update checker: verifies downloads against GitHub's SHA-256.
 sha2 = "0.10"
 
@@ -56,6 +58,14 @@ nusb = "0.2"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# USB cameras (on Linux: V4L2, in camera.rs).
+[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
+nokhwa = { version = "0.10.11", default-features = false, features = ["input-msmf", "input-avfoundation"] }
+
+# Linux and FreeBSD: asks the system to stay awake during a job (the version keyring uses too).
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
+zbus = { version = "4", default-features = false, features = ["async-io"] }
+
 # Browser / PWA build (`trunk build --release`, see web/).
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # lopdf's random numbers come from the browser
@@ -64,7 +74,7 @@ js-sys = "0.3"
 sys-locale = { version = "0.3", features = ["js"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = ["Window", "Navigator", "Document", "HtmlCanvasElement", "Element", "HtmlElement", "HtmlInputElement", "HtmlAnchorElement", "FileList", "File", "Blob", "BlobPropertyBag", "Url", "Storage", "Serial", "SerialPort", "SerialPortInfo", "SerialOptions", "ReadableStream", "ReadableStreamDefaultReader", "WritableStream", "WritableStreamDefaultWriter", "WakeLock", "WakeLockType", "WakeLockSentinel", "VisibilityState"] }
+web-sys = { version = "0.3", features = ["Window", "Event", "Navigator", "Document", "HtmlCanvasElement", "Element", "HtmlElement", "HtmlInputElement", "HtmlAnchorElement", "FileList", "File", "Blob", "BlobPropertyBag", "Url", "Storage", "Serial", "SerialPort", "SerialPortInfo", "SerialOptions", "ReadableStream", "ReadableStreamDefaultReader", "WritableStream", "WritableStreamDefaultWriter", "WakeLock", "WakeLockType", "WakeLockSentinel", "VisibilityState"] }
 
 [profile.release]
 opt-level = 3

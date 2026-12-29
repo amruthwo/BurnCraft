@@ -15,6 +15,7 @@ finish-args:
   - --device=dri
   - --device=all          # USB / serial lasers
   - --share=network       # optional AI outline services
+  - --talk-name=org.freedesktop.secrets   # the AI key goes in the password store
   - --filesystem=xdg-documents
   - --filesystem=xdg-download
   - --filesystem=xdg-pictures

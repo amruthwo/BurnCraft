@@ -90,7 +90,7 @@ It's fine to do this in parts, or to share it with someone.
 
 **Which languages work?** Most languages written in Latin, Cyrillic or Greek letters, though Vietnamese is missing some. Chinese, Japanese, Korean, Hindi and Thai need another font first, and Arabic and Hebrew also need right-to-left text. Please [open an issue](https://github.com/amruthwo/BurnCraft/issues/new) before starting on one of those.
 
-The help pages (F1) can't be translated yet.
+**The help pages** (F1) are in the same files, after the buttons and messages: each line of a page is one text. Keep `**bold**` and `` `code` `` around the same words, and use the names your translation gives the buttons.
 
 ## For programmers
 - `cargo test lang` checks the files.

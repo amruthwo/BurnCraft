@@ -141,6 +141,7 @@ jobs:
             <key>LSMinimumSystemVersion</key><string>11.0</string>
             <key>LSApplicationCategoryType</key><string>public.app-category.graphics-design</string>
             <key>NSHighResolutionCapable</key><true/>
+            <key>NSCameraUsageDescription</key><string>BurnCraft shows your camera's picture of the laser bed, so you can place designs on the material.</string>
             <key>CFBundleDocumentTypes</key><array><dict>
               <key>CFBundleTypeName</key><string>BurnCraft project</string>
               <key>LSItemContentTypes</key><array><string>org.burncraft.project</string></array>
@@ -223,9 +224,13 @@ jobs:
             echo "::warning::Cargo.toml says $VERSION but the tag is $GITHUB_REF_NAME"
           fi
           bash .github/scripts/release-names.sh artifacts "$VERSION"
+      # the release's text comes from .github/release-notes/<tag>.md, if there is one
+      - name: Release notes
+        run: cp ".github/release-notes/$GITHUB_REF_NAME.md" release-notes.md || touch release-notes.md
       - uses: softprops/action-gh-release@v2
         with:
           files: artifacts/**/*
+          body_path: release-notes.md
           # GitHub doesn't call a pre-release "latest", so the update checker doesn't offer it to everyone
           prerelease: ${{ contains(github.ref_name, '-') }}
 

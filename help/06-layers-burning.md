@@ -5,6 +5,7 @@
 Each palette color is a layer with its own settings (Layers panel):
 
 - **Mode**: Line (follow outlines), Fill (scan back and forth), Fill + Line, Offset Fill, Image.
+- **Offset Fill** fills with rings that follow the shape's outline, from the edge inward, instead of straight lines. It suits round and thin shapes, and the head hardly has to stop and turn. Pictures and open lines aren't filled.
 - **Speed** (mm/s), **Max / Min power** (%), **Passes**, **Line interval** for fills, scan angle, cross-hatch, bi-directional.
 - **Fill shapes individually** finishes each shape before moving on — much faster when shapes are far apart.
 - **Constant Power Mode** burns the layer at constant power (M3) instead of dynamic power (M4).
@@ -24,7 +25,6 @@ Each color in the bottom palette can have its own **default** settings: mode, sp
 
 For example: apply your "Plywood 3 mm cut" material to the red layer and press **Use for this color**. From then on, red starts as that cut in every project.
 
-
 ## Test & Calibrate
 
 **Test & Calibrate** (Laser tab) makes a labeled test design in a new tab, ready to burn:
@@ -42,22 +42,12 @@ Each square of a test burns with its **own settings** (shown in Properties when 
 
 ## Burn Colony tiles and the BurnAnt
 
-The **Burn Colony** tiles are small collectibles that record the settings that worked, so they stack up into a
-reference collection for your laser:
+The **Burn Colony** tiles are small collectibles that record the settings that worked, so they stack up into a reference collection for your laser:
 
-- In **Materials**, choose a tile size (card 80 × 50 mm, large card 120 × 80 mm or a 60 mm coin) and press
-  **Colony tile** on a material. The tile has the ant mark, its serial number (**Ant #1**, #2… counted on
-  this computer), the material, the laser, the settings, the date, a keyring hole, a sample burned with the
-  saved settings and a **QR code holding the settings themselves**: scan it with any phone to read how it was
-  made (no website involved).
-- In **Test & Calibrate**, tick **On a Colony tile** to put the test on the smallest standard card it fits,
-  with the ant mark, its serial number and a QR code with the test's settings.
-- The **BurnAnt benchmark** (Test & Calibrate) is one standard 80 × 50 mm card, like a Benchy for 3D printers:
-  a gradient, a dithered ant, fine text from 2 to 0.5 mm, small holes, a washer that drops out when the
-  inside and outside cuts go through, boxes to tick and lines to write the speed, power and date on. Burn one
-  on each new material or laser and compare them.
-- The tiles' cut, engrave and score layers start with ordinary settings, named "(check)": set them for your
-  material first. The QR code's dots are 0.35–0.5 mm (smaller when a material has many settings), so focus the laser well.
+- In **Materials**, choose a tile size (card 80 × 50 mm, large card 120 × 80 mm or a 60 mm coin) and press **Colony tile** on a material. The tile has the ant mark, its serial number (**Ant #1**, #2… counted on this computer), the material, the laser, the settings, the date, a keyring hole, a sample burned with the saved settings and a **QR code holding the settings themselves**: scan it with any phone to read how it was made (no website involved).
+- In **Test & Calibrate**, tick **On a Colony tile** to put the test on the smallest standard card it fits, with the ant mark, its serial number and a QR code with the test's settings.
+- The **BurnAnt benchmark** (Test & Calibrate) is one standard 80 × 50 mm card, like a Benchy for 3D printers: a gradient, a dithered ant, fine text from 2 to 0.5 mm, small holes, a washer that drops out when the inside and outside cuts go through, boxes to tick and lines to write the speed, power and date on. Burn one on each new material or laser and compare them.
+- The tiles' cut, engrave and score layers start with ordinary settings, named "(check)": set them for your material first. The QR code's dots are 0.35–0.5 mm (smaller when a material has many settings), so focus the laser well.
 
 ## Materials
 
@@ -86,6 +76,9 @@ Layers burn in the order of the Layers list, top first: drag a layer by its dott
 
 - **In the browser** (Chrome or Edge): press **Choose port…** in the Laser panel, pick the laser's USB serial adapter, then **Connect**. Only GRBL-type lasers work this way. **This is experimental:** stay with the laser and keep its emergency stop or power switch within reach. If the tab is closed, the browser crashes or the computer sleeps during a job, the laser stops getting commands and may stop with the beam on. For long jobs, use the desktop app.
 - **G-code lasers**: choose the port and speed in the Laser panel and press **Connect**. **Frame** traces the job outline, **Start** burns, **Pause** and **Stop** control it. The Laser panel shows elapsed and remaining time.
+- **When something goes wrong** (G-code lasers): if the laser reports an error or an alarm, BurnCraft stops the job, turns the beam off and says what the laser meant. It does the same when the laser restarts or the connection is lost, but then it can't reach the laser: check that the beam is off yourself.
+- **Closing BurnCraft during a job** asks first, and then stops the laser. The computer doesn't go to sleep by itself while a job runs. Closing a laptop's lid can still stop it.
+- **Continuing a job** (G-code lasers): after a job is stopped, press **Continue it…** in the Laser panel. The preview shows about where it stopped. Move the slider if that's not right, then press **Start from Here**. The job goes on from the beginning of the line or shape there. Don't move the material. If the laser has home switches, press **Home** first, because after a stop the head can be in another place than the laser thinks. Start from Here also works for any other job in the preview. A job that used **Set origin here** can't be continued, because the laser forgets that origin when it stops.
 - **Start from** (Laser panel, G-code lasers) sets where the job goes:
   - **Absolute coordinates**: where it sits on the bed in BurnCraft (the default).
   - **User origin**: the job's anchor point goes to a point you save. Type it, or press **Here** to use the head's position (connect and home first).
@@ -96,9 +89,11 @@ Layers burn in the order of the Layers list, top first: drag a layer by its dott
 - **Z** (Laser panel): **Up** and **Down** move the head by the step you pick, to set the focus. They show when **Settings → Z axis** is ticked. BurnCraft doesn't know how much room there is under the head, so use small steps near the work.
 - **Macros** (Laser panel): your own buttons that send G-code. **Allow during a job** lets one run while a job is burning, but only with M commands that leave the head and the beam alone, such as M8 and M9 for air assist.
 - **Marlin and Snapmaker 2.0** lasers: **Pause** and **Stop** aren't instant, because the controller first gets through commands it already has. Keep the machine's own emergency stop within reach. This hasn't been tested on real machines yet: start at low power on scrap.
+- **Snapmaker 2.0**: choose your **Laser module** in Settings. The 40 W module can burn at full power, or at half power for a finer line. The 20 W, 40 W and 2 W modules get buttons for their **Crosshair** in the Laser panel. It can be a little beside the place where the laser burns.
 - **Bambu Lab R1** (experimental, not yet tested on a real machine; flat jobs only):
   - Choose **Settings → Controller → Bambu Lab R1**, then press **Import Bambu's profile** in the Laser panel. It's the .lbvendor file from Bambu's wiki page "Starting an R1 Job via LightBurn Slicing", and holds the machine's own start and end commands.
   - Enter the focus height for each job: the material's thickness when it lies on the slats, or the distance measured by Bambu Suite, which is more exact. BurnCraft forgets it when it closes, so an old height isn't used by mistake.
   - Press **Save G-code**. In Bambu Suite choose **File → Import → Send Print File**, check the job, and press the button on the R1. Start at low power on scrap.
 - **Untested lasers**: before the first job on a Ruida, Marlin, Snapmaker 2.0 or Bambu Lab R1 laser, BurnCraft says that it hasn't been tried on a real one yet. If you try it, please tell us how it went, good or bad: the notice has a link.
 - **Ruida** controllers: enter the controller's IP address; **Start** sends the job over the network, **Frame** goes around it with the laser off, and **Home**, **Pause**, **Resume** and **Stop** work from the Laser panel. Save G-code writes an .rd file for a USB stick. **This hasn't been tested on a real Ruida laser yet:** frame first, start at low power on scrap, and stay next to the Stop button on the laser's own panel, because a Stop sent over the network may not get through.
+- **Ruida over USB:** choose **USB cable** in the Laser panel, then the laser's port. The laser doesn't confirm what it gets over USB, so BurnCraft asks for its status: you see whether it runs, where the head is and when it has finished. Once a job is sent, the laser burns it by itself, also after BurnCraft is closed.
