@@ -218,13 +218,16 @@ jobs:
       - name: Standard file names
         run: |
           VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+          # a test release is tagged like v0.1.9-beta, with 0.1.9 in Cargo.toml (installers need plain numbers)
+          if [ "v$VERSION" != "${GITHUB_REF_NAME%%-*}" ]; then
             echo "::warning::Cargo.toml says $VERSION but the tag is $GITHUB_REF_NAME"
           fi
           bash .github/scripts/release-names.sh artifacts "$VERSION"
       - uses: softprops/action-gh-release@v2
         with:
           files: artifacts/**/*
+          # GitHub doesn't call a pre-release "latest", so the update checker doesn't offer it to everyone
+          prerelease: ${{ contains(github.ref_name, '-') }}
 
   # FreeBSD arm64 runs in an emulated virtual machine, which takes from an hour to several hours. It starts
   # after the release is published and adds its file when it finishes, so it can never hold up or break a

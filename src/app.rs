@@ -315,6 +315,7 @@ pub struct App {
     pub canvas: crate::canvas::CanvasState,
     pub lock_aspect: bool,
     pub jog_step: f64,
+    pub z_step: f64,
     pub console_input: String,
     pub pending_quit: bool,
     pub ports: Vec<String>,
@@ -337,7 +338,7 @@ pub struct App {
     /// Grid array spacing measured center to center (else padding between edges), as in LightBurn's dialog.
     pub array_c2c: bool,
     /// A job being sent to a network laser (Ruida): its result when done.
-    pub net_job: Option<std::sync::Arc<std::sync::Mutex<Option<Result<String, String>>>>>,
+    pub net_job: Option<std::sync::Arc<crate::ruida::Running>>,
     /// The array being edited (index into doc.arrays), while its dialog is open.
     pub array_edit: Option<usize>,
     /// The welcome card was dismissed with "Start with an empty design" (until the next new project).
@@ -416,6 +417,8 @@ pub struct App {
     pub materials_dirty: bool,
     pub save_material: Option<crate::matwin::SaveMaterial>,
     pub win_nest: bool,
+    /// Waiting for "this laser type is untested" to be accepted, then this runs.
+    pub confirm_untested: Option<Action>,
     /// A nest being worked out.
     pub nest_job: Option<crate::nest::running::Running>,
     /// The nest result being previewed, and the document revision it was made for.
@@ -519,6 +522,7 @@ impl App {
             canvas: Default::default(),
             lock_aspect: true,
             jog_step: 10.0,
+            z_step: 1.0,
             console_input: String::new(),
             pending_quit: false,
             ports: Vec::new(),
@@ -593,6 +597,7 @@ impl App {
             materials_dirty: false,
             save_material: None,
             win_nest: false,
+            confirm_untested: None,
             rename: None,
             rename_click: None,
             autosave: crate::autosave::Autosave::new(crate::autosave::Store::none()),
@@ -775,6 +780,11 @@ impl App {
             // galvo: no homing, pause or job file; Stop always reaches the board
             Action::LaserHome | Action::LaserPause | Action::ExportGcode if self.settings.device.controller == gcode::Controller::EzCad2 => false,
             Action::LaserStop if self.settings.device.controller == gcode::Controller::EzCad2 => cfg!(usb_lasers),
+            // the R1 only takes files, sent by Bambu Suite
+            Action::LaserStart | Action::LaserFrame | Action::LaserHome | Action::LaserPause if self.settings.device.controller == gcode::Controller::BambuR1 => false,
+            Action::LaserConnect if self.settings.device.controller == gcode::Controller::BambuR1 => self.laser.connected,
+            // a Ruida is reached over the network for each command, so there's nothing to connect first
+            Action::LaserHome | Action::LaserPause | Action::LaserStop if self.settings.device.controller == gcode::Controller::Ruida => !cfg!(target_arch = "wasm32") && !self.settings.device.ip.trim().is_empty(),
             Action::LaserHome | Action::LaserPause | Action::LaserStop => self.laser.connected,
             Action::LaserStart | Action::LaserFrame => !self.doc.shapes.is_empty(),
             Action::Preview | Action::ExportGcode | Action::PreviewPlay => !self.doc.shapes.is_empty(),
@@ -1045,12 +1055,14 @@ impl App {
     }
 
     /// Set up the laser from a LightBurn device profile (.lbdev); the first laser in the file is used.
-    pub fn import_lbdev(&mut self, text: &str, now: f64) {
-        match crate::gcode::devices_from_lbdev(text) {
+    /// Bambu's R1 profile (.lbvendor) is a zip with one inside.
+    pub fn import_lbdev(&mut self, bytes: &[u8], now: f64) {
+        match crate::r1::device_text(bytes).and_then(|t| crate::gcode::devices_from_lbdev(&t)) {
             Ok((devs, notes)) => {
                 let d = devs[0].clone();
                 let keep_port = std::mem::take(&mut self.settings.device.port);
-                self.settings.device = crate::gcode::Device { port: keep_port, origin: self.settings.device.origin, ..d };
+                let keep_macros = std::mem::take(&mut self.settings.device.macros);
+                self.settings.device = crate::gcode::Device { port: keep_port, macros: keep_macros, has_z: self.settings.device.has_z, origin: if d.controller == gcode::Controller::BambuR1 { [0, 0] } else { self.settings.device.origin }, ..d };
                 self.save_settings(now);
                 self.touch();
                 let more = if devs.len() > 1 { format!(" ({} more in the file)", devs.len() - 1) } else { String::new() };
@@ -1094,7 +1106,7 @@ impl App {
         match purpose {
             Pick::Open => self.open_bytes(name, bytes, path, now),
             Pick::Import => self.import_bytes(name, bytes, now),
-            Pick::Lbdev => self.import_lbdev(&String::from_utf8_lossy(&bytes), now),
+            Pick::Lbdev => self.import_lbdev(&bytes, now),
             Pick::Materials => match crate::materials::Library::from_json(&String::from_utf8_lossy(&bytes)) {
                 Ok(l) => {
                     let (added, replaced) = self.materials.merge(l);
@@ -1248,7 +1260,7 @@ impl App {
         let dev = &self.settings.device;
         let js = self.settings.job_start;
         let mut p = gcode::Placement::absolute(dev);
-        if dev.controller.family() != gcode::Family::GCode {
+        if dev.controller.family() != gcode::Family::GCode || dev.controller == gcode::Controller::BambuR1 {
             return Ok(p);
         }
         p.anchor = js.anchor;
@@ -1332,6 +1344,73 @@ impl App {
         true
     }
 
+    /// Start, Frame, Home, Pause and Stop on a Ruida controller, over the network.
+    fn ruida_action(&mut self, a: Action, now: f64) {
+        use crate::ruida::{self, Ask};
+        let has_ip = !self.settings.device.ip.trim().is_empty();
+        match a {
+            Action::LaserStop | Action::LaserPause => {
+                if !has_ip {
+                    self.error("Enter the Ruida controller's IP address first (Laser panel).", now);
+                    return;
+                }
+                self.ruida_ask(if a == Action::LaserStop { Ask::Stop } else { Ask::Pause });
+                return;
+            }
+            _ => {}
+        }
+        if self.net_job.as_ref().is_some_and(|r| !r.over()) {
+            self.error("Still talking to the Ruida controller. Wait for it to finish, or press Stop.", now);
+            return;
+        }
+        if a == Action::LaserHome {
+            if has_ip {
+                self.net_job = Some(ruida::home(&self.settings.device));
+            } else {
+                self.error("Enter the Ruida controller's IP address first (Laser panel).", now);
+            }
+            return;
+        }
+        let job = self.machine_job();
+        if ruida::is_empty(&job) {
+            self.job = Some(job);
+            self.error("Nothing to burn: no layer with Burn switched on has shapes inside the bed.", now);
+            return;
+        }
+        if !has_ip {
+            self.job = Some(job);
+            self.preview_on = true;
+            self.error("Enter the Ruida controller's IP address in Settings → Laser, or use Save G-code to make an .rd file.", now);
+            return;
+        }
+        if job.skipped_outside > 0 {
+            self.error(format!("{} shape(s) outside the bed are left out of this job.", job.skipped_outside), now);
+        }
+        if a == Action::LaserFrame {
+            self.net_job = Some(ruida::frame(&job, &self.settings.device));
+            self.job = Some(job);
+            return;
+        }
+        self.net_job = Some(ruida::send(&job, &self.settings.device));
+        self.toast(format!("Sending the job to {} …", self.settings.device.ip), now);
+        self.job = Some(job);
+        self.advance_variable_text(now);
+    }
+
+    /// Pause, resume or stop a Ruida: through the transfer under way (it has the network port), or on its own.
+    pub fn ruida_ask(&mut self, a: crate::ruida::Ask) {
+        use crate::ruida::{self, Ask};
+        if self.net_job.as_ref().is_some_and(|r| r.ask(a)) {
+            return;
+        }
+        let d = &self.settings.device;
+        self.net_job = Some(match a {
+            Ask::Pause => ruida::pause(d),
+            Ask::Resume => ruida::resume(d),
+            Ask::Stop => ruida::stop(d),
+        });
+    }
+
     /// Send G-code lines to the connected laser, unless a move would leave the work area (then say so and
     /// send nothing). Every G-code move BurnCraft sends (Frame, Start, jog) goes through here.
     pub fn send_gcode(&mut self, lines: Vec<String>, now: f64) -> bool {
@@ -1363,7 +1442,7 @@ impl App {
     /// out, with the Axes for a file or an idle laser. Other lasers keep their own way (Axes default).
     pub fn gcode_axes(&self) -> gcode::Axes {
         let d = &self.settings.device;
-        if d.controller.family() != gcode::Family::GCode {
+        if d.controller.family() != gcode::Family::GCode || d.controller == gcode::Controller::BambuR1 {
             return gcode::Axes::default();
         }
         gcode::Axes::of(d, self.rotary_on() && d.rotary.axis == crate::rotary::RotaryAxis::Y)
@@ -1393,6 +1472,39 @@ impl App {
             self.laser.origin = None;
             self.error("Origin set, but the laser hasn't been homed, so BurnCraft can't tell where this is on the bed and can't fully check that jobs stay on it. Home first if your laser has home switches.", now);
         }
+    }
+
+    /// Back to counting from the laser's own zero.
+    pub fn clear_origin(&mut self, now: f64) {
+        if self.settings.device.controller.is_marlin() {
+            // Marlin has no G92.1 as a rule: tell it where the head really is instead
+            let Some(o) = self.laser.origin.filter(|_| self.laser.homed) else {
+                self.error("BurnCraft doesn't know where the head is on the bed. Press Home: that clears the origin too.", now);
+                return;
+            };
+            let bed = if self.laser.machine_pos { self.laser.pos } else { (self.laser.pos.0 + o.0, self.laser.pos.1 + o.1) };
+            let p = self.gcode_axes().to_laser(p2(bed.0, bed.1));
+            self.laser.send(Cmd::Send(vec![format!("G92 X{:.3} Y{:.3}", p.x, p.y)]));
+        } else {
+            self.laser.send(Cmd::Send(vec!["G92.1".into()]));
+        }
+        self.laser.origin = Some((0.0, 0.0));
+        self.laser.g92 = false;
+    }
+
+    /// Move the head by a distance, in bed directions, if it stays on the bed.
+    pub fn jog(&mut self, dx: f64, dy: f64, now: f64) {
+        let lines = if self.settings.device.controller.is_marlin() {
+            vec!["G21".into(), "G91".into(), format!("G0 X{dx:.3} Y{dy:.3} F3000"), "G90".into()]
+        } else {
+            vec![format!("$J=G91 G21 X{dx:.3} Y{dy:.3} F3000")]
+        };
+        self.send_gcode(lines, now);
+    }
+
+    /// Raise (+) or lower (-) the head. BurnCraft doesn't know how far it may go.
+    pub fn jog_z(&mut self, dz: f64) {
+        self.laser.send(Cmd::Send(z_lines(dz, self.settings.device.controller.is_marlin())));
     }
 
     /// Before Frame or Start: if the laser hasn't been homed since connecting, positions may be wrong. Once
@@ -1425,8 +1537,8 @@ impl App {
     /// Open a project (or hand pictures, device profiles and EZCad files to import).
     pub fn open_bytes(&mut self, name: &str, bytes: Vec<u8>, path: Option<PathBuf>, now: f64) {
         let ext = std::path::Path::new(name).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-        if ext == "lbdev" {
-            self.import_lbdev(&String::from_utf8_lossy(&bytes), now);
+        if matches!(ext.as_str(), "lbdev" | "lbvendor" | "lbzip") {
+            self.import_lbdev(&bytes, now);
             return;
         }
         if ext == "csv" || ext == "txt" {
@@ -1711,9 +1823,24 @@ impl App {
 
     // ------------------------------------------------------------ commands
 
+    /// Would this drive (or write a job for) a laser type nobody has tried yet, before the user has been told?
+    fn asks_first(&self, a: Action) -> bool {
+        let d = &self.settings.device;
+        let reaches_a_laser = match a {
+            Action::ExportGcode => true,
+            Action::LaserStart | Action::LaserFrame => if d.controller == gcode::Controller::Ruida { !d.ip.trim().is_empty() } else { self.laser.connected },
+            _ => false,
+        };
+        reaches_a_laser && d.controller.untested() && !self.settings.untested_ok.iter().any(|c| c == d.controller.id())
+    }
+
     pub fn run(&mut self, a: Action, ctx: &egui::Context) {
         let now = ctx.input(|i| i.time);
         if !self.enabled(a) {
+            return;
+        }
+        if self.asks_first(a) {
+            self.confirm_untested = Some(a);
             return;
         }
         let sel = self.sel.clone();
@@ -1724,7 +1851,7 @@ impl App {
                 }
                 self.new_doc();
             }
-            Action::Open => self.pick_file(Pick::Open, "Projects (.burn, .lbrn2), drawings, device profiles, EZCad2", &["burn", "lbrn2", "lbrn", "svg", "dxf", "pdf", "lbdev", "ezd"], now),
+            Action::Open => self.pick_file(Pick::Open, "Projects (.burn, .lbrn2), drawings, device profiles, EZCad2", &["burn", "lbrn2", "lbrn", "svg", "dxf", "pdf", "lbdev", "lbvendor", "lbzip", "ezd"], now),
             Action::Import => self.pick_file(Pick::Import, "SVG, DXF, PDF, images, projects, EZCad2", &["svg", "dxf", "pdf", "png", "jpg", "jpeg", "bmp", "gif", "webp", "tif", "tiff", "burn", "lbrn2", "lbrn", "ezd"], now),
             // a .burn or .lbrn2 file it came from is saved again in its format; otherwise Save As asks
             Action::Save => match self.path.clone() {
@@ -1732,6 +1859,28 @@ impl App {
                 _ => self.run(Action::SaveAs, ctx),
             },
             Action::SaveAs => self.save_as(now),
+            Action::ExportGcode if self.settings.device.controller == gcode::Controller::BambuR1 => {
+                let job = self.machine_job();
+                match crate::r1::file(&job, &self.settings.device) {
+                    Ok(g) => {
+                        let name = self.gcode_file_name(job.seconds);
+                        match self.save_file("G-code for Bambu Suite", &["gcode"], &name, g.as_bytes()) {
+                            Ok(_) => {
+                                let f = self.settings.device.r1.focus;
+                                let what = if f.measured { format!("a measured distance of {} mm", fmt_num(f.distance)) } else { format!("{} mm material on the slats", fmt_num(f.thickness)) };
+                                self.toast(format!("Saved for {what}. In Bambu Suite: File → Import → Send Print File."), now);
+                            }
+                            Err(Some(e)) => self.error(format!("Could not save G-code: {e}"), now),
+                            Err(None) => {}
+                        }
+                        if job.skipped_outside > 0 {
+                            self.error(format!("{} shape(s) outside the bed were left out of the G-code.", job.skipped_outside), now);
+                        }
+                    }
+                    Err(e) => self.error(e, now),
+                }
+                self.job = Some(job);
+            }
             Action::ExportGcode => {
                 // a G-code file is placed as Start from says (Current position: from wherever the head is
                 // when the file runs)
@@ -1739,6 +1888,11 @@ impl App {
                     Ok(p) => self.machine_job_at(&p),
                     Err(_) => self.machine_job(),
                 };
+                if self.settings.device.controller == gcode::Controller::Ruida && crate::ruida::is_empty(&job) {
+                    self.job = Some(job);
+                    self.error("Nothing to burn: no layer with Burn switched on has shapes inside the bed.", now);
+                    return;
+                }
                 let name = self.gcode_file_name(job.seconds);
                 let ruida = self.settings.device.controller == gcode::Controller::Ruida;
                 let k40 = self.settings.device.controller == gcode::Controller::K40Nano;
@@ -1997,12 +2151,23 @@ impl App {
                     self.ports = Laser::ports();
                     self.toast("Choose the laser's port in the Laser panel, then press Connect.", now);
                 } else {
-                    self.laser.send(Cmd::Connect { port: self.settings.device.port.clone(), baud: self.settings.device.baud });
+                    self.laser.send(Cmd::Connect { port: self.settings.device.port.clone(), baud: self.settings.device.baud, marlin: self.settings.device.controller.is_marlin() });
                 }
             }
+            Action::LaserStart | Action::LaserFrame | Action::LaserHome | Action::LaserPause | Action::LaserStop if self.settings.device.controller == gcode::Controller::Ruida => self.ruida_action(a, now),
             // (K40 and galvo lasers have their own Home and Frame further down)
             Action::LaserHome if !self.settings.device.controller.is_usb_laser() => {
-                self.laser.send(Cmd::Send(vec!["$H".into()]));
+                let d = &self.settings.device;
+                if d.controller.is_marlin() {
+                    // without a motorized Z there's nothing to home it against
+                    let home = if d.has_z || d.controller == gcode::Controller::Snapmaker2 { "G28" } else { "G28 X Y" };
+                    self.laser.send(Cmd::Send(vec![home.into()]));
+                    // homing also ends "Set origin here"
+                    self.laser.g92 = false;
+                    self.laser.origin = Some((0.0, 0.0));
+                } else {
+                    self.laser.send(Cmd::Send(vec!["$H".into()]));
+                }
                 self.laser.homed = true;
             }
             Action::LaserFrame if !self.settings.device.controller.is_usb_laser() => {
@@ -2143,19 +2308,6 @@ impl App {
             }
             // galvo Home (switched off: a galvo has nothing to home)
             Action::LaserHome | Action::LaserFrame => {}
-            Action::LaserStart if self.settings.device.controller == gcode::Controller::Ruida => {
-                let job = self.machine_job();
-                if self.settings.device.ip.trim().is_empty() {
-                    self.job = Some(job);
-                    self.preview_on = true;
-                    self.error("Enter the Ruida controller's IP address in Settings → Laser, or use Save G-code to make an .rd file.", now);
-                    return;
-                }
-                self.net_job = Some(crate::ruida::send(&job, &self.settings.device, &self.settings.device.ip));
-                self.toast(format!("Sending the job to {} …", self.settings.device.ip), now);
-                self.job = Some(job);
-                self.advance_variable_text(now);
-            }
             Action::LaserStart => {
                 let place = if self.laser.connected { self.job_placement(false) } else { Ok(gcode::Placement::absolute(&self.settings.device)) };
                 let place = match place {
@@ -2202,6 +2354,13 @@ impl App {
             Action::LaserStop => {
                 self.job_started = None;
                 self.laser.progress = (0, 0);
+                if self.settings.device.controller.is_marlin() {
+                    self.laser.send(Cmd::Realtime(0x18));
+                    // stopping short can lose steps
+                    self.laser.homed = false;
+                    self.laser.home_warned = false;
+                    return;
+                }
                 self.laser.send(Cmd::Realtime(b'!'));
                 self.laser.send(Cmd::Realtime(0x18));
                 self.laser.send(Cmd::ClearQueue);
@@ -2843,6 +3002,15 @@ pub fn demo_document(dev: &gcode::Device) -> Document {
 }
 
 /// Timing of the job that is burning: (estimated total, elapsed, remaining, fraction done).
+/// G-code for a Z jog. Slow: there may be little room under the head.
+fn z_lines(dz: f64, marlin: bool) -> Vec<String> {
+    if marlin {
+        vec!["G21".into(), "G91".into(), format!("G0 Z{dz:.3} F300"), "G90".into()]
+    } else {
+        vec![format!("$J=G91 G21 Z{dz:.3} F300")]
+    }
+}
+
 pub fn job_timing(app: &App, now: f64) -> Option<(f64, f64, f64, f64)> {
     let start = app.job_started?;
     let (sent, total) = app.laser.progress;
@@ -2898,7 +3066,7 @@ mod origin_tests {
             app.laser.homed = true;
             // the head reports where it is in the laser's own numbers: 250, 100 on the bed
             let reported = app.laser.axes.to_laser(crate::geom::p2(250.0, 100.0));
-            app.laser.apply(crate::laser::Event::Status { state: "Idle".into(), x: reported.x, y: reported.y, machine: true });
+            app.laser.apply(crate::laser::Event::Status { state: "Idle".into(), x: reported.x, y: reported.y, z: 0.0, machine: true });
             assert_eq!(app.laser.pos, (250.0, 100.0), "{origin:?}");
             assert!(!app.send_gcode(vec!["$J=G91 G21 X100.000 Y0.000 F3000".into()], 0.0), "{origin:?}: 350 is off a 300 mm bed");
             assert!(app.send_gcode(vec!["$J=G91 G21 X-100.000 Y0.000 F3000".into()], 0.0), "{origin:?}");
@@ -2934,5 +3102,121 @@ mod color_default_tests {
         app.reset_to_color_default(4, 0.0);
         let c = app.doc.cut(4).unwrap();
         assert_eq!((c.speed, c.priority), (fresh, 7));
+    }
+}
+
+#[cfg(test)]
+mod ruida_tests {
+    use crate::actions::Action;
+    use crate::gcode::{Controller, Device};
+
+    fn app(ip: &str) -> super::App {
+        let mut s = crate::settings::Settings::default();
+        s.device = Device { controller: Controller::Ruida, ip: ip.into(), ..Device::default() };
+        super::App::new(s)
+    }
+
+    /// Stop, Pause and Home need only the controller's address, not a serial connection.
+    #[test]
+    fn a_ruida_is_controlled_by_its_address() {
+        for a in [Action::LaserStop, Action::LaserPause, Action::LaserHome] {
+            assert!(!app(" ").enabled(a));
+            assert!(app("192.0.2.1").enabled(a));
+        }
+    }
+
+    /// Nothing is sent when nothing would burn, or when there's no address to send it to.
+    #[test]
+    fn an_empty_job_or_no_address_sends_nothing() {
+        let ctx = egui::Context::default();
+        for a in [Action::LaserStart, Action::LaserFrame] {
+            let mut empty = app("192.0.2.1");
+            empty.run(a, &ctx);
+            assert!(empty.net_job.is_none());
+            let mut nowhere = app("");
+            nowhere.doc = super::demo_document(&nowhere.settings.device);
+            nowhere.run(a, &ctx);
+            assert!(nowhere.net_job.is_none() && nowhere.job.is_some());
+        }
+    }
+}
+
+#[cfg(test)]
+mod untested_tests {
+    use crate::actions::Action;
+    use crate::gcode::Controller;
+
+    #[test]
+    fn untested_lasers_ask_once_before_the_first_job() {
+        let ctx = egui::Context::default();
+        let mut app = super::App::new(crate::settings::Settings::default());
+        app.settings.device.controller = Controller::Ruida;
+        app.settings.device.ip = "192.0.2.1".into();
+        app.doc = super::demo_document(&app.settings.device);
+        for a in [Action::LaserStart, Action::LaserFrame, Action::ExportGcode] {
+            app.confirm_untested = None;
+            app.run(a, &ctx);
+            assert!(app.confirm_untested == Some(a) && app.net_job.is_none() && app.job.is_none());
+        }
+        // stopping never waits for an answer, and a tested laser isn't asked about
+        assert!(!app.asks_first(Action::LaserStop) && !app.asks_first(Action::LaserPause));
+        app.settings.untested_ok = vec!["ruida".into()];
+        assert!(!app.asks_first(Action::LaserStart));
+        app.settings.device.controller = Controller::Marlin;
+        app.laser.connected = true;
+        assert!(app.asks_first(Action::LaserStart), "each type asks for itself");
+        app.settings.device.controller = Controller::Grbl;
+        assert!(!app.asks_first(Action::LaserStart) && !app.asks_first(Action::ExportGcode));
+    }
+
+    #[test]
+    fn the_r1_only_saves_files() {
+        let mut app = super::App::new(crate::settings::Settings::default());
+        app.settings.device.origin = [2, 2];
+        app.import_lbdev(crate::r1::tests::lbdev().to_string().as_bytes(), 0.0);
+        assert_eq!((app.settings.device.controller, app.settings.device.origin), (Controller::BambuR1, [0, 0]));
+        app.doc = super::demo_document(&app.settings.device);
+        assert!(app.enabled(Action::ExportGcode));
+        for a in [Action::LaserStart, Action::LaserFrame, Action::LaserHome, Action::LaserPause, Action::LaserStop, Action::LaserConnect] {
+            assert!(!app.enabled(a));
+        }
+        // a laser that's still connected can always be stopped
+        app.laser.connected = true;
+        assert!(app.enabled(Action::LaserStop) && app.enabled(Action::LaserConnect));
+    }
+}
+
+#[cfg(test)]
+mod marlin_app_tests {
+    #[test]
+    fn a_marlin_jog_is_checked_and_turned_like_any_other() {
+        use crate::gcode::{check_moves_from, to_laser_lines, Axes, Controller, Device};
+        let l: Vec<String> = ["G21", "G91", "G0 X10.000 Y0.000 F3000", "G90"].map(String::from).to_vec();
+        assert!(check_moves_from(&l, 300.0, 200.0, true, Some((285.0, 10.0)), (0.0, 0.0)).is_ok());
+        assert!(check_moves_from(&l, 300.0, 200.0, true, Some((295.0, 10.0)), (0.0, 0.0)).is_err());
+        let d = Device { controller: Controller::Marlin, width: 300.0, height: 200.0, origin: [2, 2], ..Device::default() };
+        assert_eq!(to_laser_lines(&l, &Axes::of(&d, false))[2], "G0 X-10 Y0 F3000");
+        assert_eq!(super::z_lines(-0.1, false), ["$J=G91 G21 Z-0.100 F300"]);
+        assert_eq!(to_laser_lines(&super::z_lines(-0.1, false), &Axes::of(&d, false)), ["$J=G91 G21 Z-0.100 F300"]);
+        assert_eq!(super::z_lines(1.0, true), ["G21", "G91", "G0 Z1.000 F300", "G90"]);
+    }
+
+    #[test]
+    fn clearing_the_origin_on_marlin_restores_the_position() {
+        use crate::laser::Event;
+        let mut s = crate::settings::Settings::default();
+        s.device.controller = crate::gcode::Controller::Marlin;
+        let mut app = super::App::new(s);
+        app.laser.homed = true;
+        app.laser.apply(Event::Status { state: "Idle".into(), x: 40.0, y: 30.0, z: 0.0, machine: false });
+        app.set_origin_here(0.0);
+        assert_eq!(app.laser.origin, Some((40.0, 30.0)));
+        app.clear_origin(0.0);
+        assert!(!app.laser.g92 && app.laser.origin == Some((0.0, 0.0)));
+        // unknown position: it stays as it is, and says so
+        app.laser.homed = false;
+        app.set_origin_here(0.0);
+        app.clear_origin(0.0);
+        assert!(app.laser.g92);
     }
 }

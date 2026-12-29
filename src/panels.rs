@@ -934,7 +934,73 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
             ui.label("Ruida IP");
             ui.add(egui::TextEdit::singleline(&mut dev.ip).hint_text("192.168.1.100").desired_width(130.0));
         });
+        if let Some(r) = &app.net_job {
+            let p = r.progress.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0;
+            ui.add(egui::ProgressBar::new(p).text(format!("Sending {:.0}%", p * 100.0)));
+        }
+        ui.horizontal(|ui| {
+            for (a, label, tip) in [
+                (Action::LaserHome, "Home", "Send the head to the laser's home corner"),
+                (Action::LaserFrame, "Frame", "Go once around the job with the laser off"),
+                (Action::LaserStart, "Start", "Send the job; the laser burns it"),
+            ] {
+                if ui.add_enabled(app.enabled(a), egui::Button::new(label)).on_hover_text(tip).clicked() {
+                    run.push(a);
+                }
+            }
+        });
+        ui.horizontal(|ui| {
+            let on = app.enabled(Action::LaserPause);
+            if ui.add_enabled(on, egui::Button::new("Pause")).clicked() {
+                run.push(Action::LaserPause);
+            }
+            // its own button: the laser can also be paused and resumed at its panel, so BurnCraft can't tell which it needs
+            if ui.add_enabled(on, egui::Button::new("Resume")).clicked() {
+                app.ruida_ask(crate::ruida::Ask::Resume);
+            }
+            if ui.add_enabled(on, egui::Button::new("Stop")).clicked() {
+                run.push(Action::LaserStop);
+            }
+        });
+        ui.colored_label(Color32::from_rgb(230, 150, 60), "Not yet tested on a real Ruida laser: Frame first, start at low power on scrap, and stay at the laser's own Stop button. Stop here goes over the network and may not get through.");
         ui.label(RichText::new("Start sends the job over the network (UDP 50200). Save G-code makes an .rd file for a USB stick.").size(11.0).color(col.weak));
+        return;
+    }
+    if dev.controller == crate::gcode::Controller::BambuR1 {
+        let r = &mut dev.r1;
+        let warn = Color32::from_rgb(230, 150, 60);
+        ui.colored_label(warn, "Experimental: not yet tested on a real R1. Check the job in Bambu Suite, start at low power on scrap, and stay with the laser.");
+        ui.add_space(4.0);
+        let import = ui.button(if r.profile.is_some() { "Update Bambu's profile…" } else { "Import Bambu's profile…" }).on_hover_text("The R1 profile for LightBurn (.lbvendor) from Bambu's wiki, \"Starting an R1 Job via LightBurn Slicing\". It holds the machine's own start and end commands.").clicked();
+        ui.hyperlink_to("Get it from Bambu's wiki", crate::r1::WIKI_URL);
+        if r.profile.is_some() {
+            ui.add_space(4.0);
+            ui.label(RichText::new("Focus height").strong());
+            ui.radio_value(&mut r.focus.measured, false, "From the material, lying on the slats");
+            ui.radio_value(&mut r.focus.measured, true, "Measured in Bambu Suite (more exact)");
+            ui.horizontal(|ui| {
+                if r.focus.measured {
+                    ui.label("Measured distance");
+                    ui.add(crate::settings::num(&mut r.focus.distance).range(0.0..=80.0).speed(0.05).suffix(" mm"));
+                } else {
+                    ui.label("Thickness");
+                    ui.add(crate::settings::num(&mut r.focus.thickness).range(0.0..=80.0).speed(0.05).suffix(" mm"));
+                }
+            });
+            match r.z() {
+                Ok(z) => ui.label(RichText::new(format!("Burns at Z {z:.2}")).color(col.weak)),
+                Err(e) => ui.colored_label(warn, e),
+            };
+            if ui.add_enabled(app.enabled(Action::ExportGcode), egui::Button::new("Save G-code…")).clicked() {
+                run.push(Action::ExportGcode);
+            }
+        }
+        ui.label(RichText::new("In Bambu Suite: File → Import → Send Print File, then press the button on the R1. Flat jobs only: use Bambu Suite for rotary, camera and conveyor jobs.").size(11.0).color(col.weak));
+        ui.hyperlink_to("Tried it? Tell us how it went", crate::dialogs::TEST_REPORT_URL);
+        if import {
+            let now = ui.input(|i| i.time);
+            app.pick_file(crate::app::Pick::Lbdev, "Bambu's R1 profile", &["lbvendor", "lbzip", "lbdev"], now);
+        }
         return;
     }
     if dev.controller == crate::gcode::Controller::EzCad2 {
@@ -1035,7 +1101,7 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
             if app.laser.connected {
                 app.laser.send(Cmd::Disconnect);
             } else {
-                app.laser.send(Cmd::Connect { port: dev.port.clone(), baud: dev.baud });
+                app.laser.send(Cmd::Connect { port: dev.port.clone(), baud: dev.baud, marlin: dev.controller.is_marlin() });
             }
         }
     });
@@ -1043,7 +1109,7 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
         ui.painter().circle_filled(r.center(), 5.0, state_color);
-        ui.label(RichText::new(format!("{}   X {:.2}  Y {:.2}", app.laser.state, app.laser.reported.0, app.laser.reported.1)).color(state_color));
+        ui.label(RichText::new(format!("{}   X {:.2}  Y {:.2}{}", app.laser.state, app.laser.reported.0, app.laser.reported.1, if app.settings.device.has_z { format!("  Z {:.2}", app.laser.z) } else { String::new() })).color(state_color));
     });
     let (sent, total) = app.laser.progress;
     let now = ui.input(|i| i.time);
@@ -1086,7 +1152,7 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
         if jog_button(ui, Icon::ArrowLeft).clicked() {
             jog = Some((-step, 0.0));
         }
-        if jog_button(ui, Icon::Home).on_hover_text("Home ($H)").clicked() {
+        if jog_button(ui, Icon::Home).on_hover_text(if app.settings.device.controller.is_marlin() { "Home (G28)" } else { "Home ($H)" }).clicked() {
             run.push(Action::LaserHome);
         }
         if jog_button(ui, Icon::ArrowRight).clicked() {
@@ -1109,7 +1175,10 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
     });
     if let Some((dx, dy)) = jog {
         let now = ui.input(|i| i.time);
-        app.send_gcode(vec![format!("$J=G91 G21 X{dx:.3} Y{dy:.3} F3000")], now);
+        app.jog(dx, dy, now);
+    }
+    if app.settings.device.has_z {
+        z_buttons(ui, app);
     }
     job_start(ui, app);
     // Frame (nothing burns) kept apart from the controls that fire the laser
@@ -1136,12 +1205,10 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
         if ui.button("Set origin here").on_hover_text("G92 X0 Y0: jobs start from where the head is now. BurnCraft still keeps them on the bed if the laser was homed first.").clicked() {
             app.set_origin_here(ui.input(|i| i.time));
         }
-        if app.laser.g92 && ui.button("Clear origin").on_hover_text("G92.1: back to the laser's own zero (Settings → Laser → Origin)").clicked() {
-            app.laser.send(Cmd::Send(vec!["G92.1".into()]));
-            app.laser.origin = Some((0.0, 0.0));
-            app.laser.g92 = false;
+        if app.laser.g92 && ui.button("Clear origin").on_hover_text("Back to the laser's own zero (Settings → Laser → Origin)").clicked() {
+            app.clear_origin(ui.input(|i| i.time));
         }
-        if ui.button("Unlock").on_hover_text("$X — clear an alarm").clicked() {
+        if !app.settings.device.controller.is_marlin() && ui.button("Unlock").on_hover_text("$X — clear an alarm").clicked() {
             app.laser.send(Cmd::Send(vec!["$X".into()]));
         }
     });
@@ -1162,6 +1229,114 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
             }
         }
     });
+    macro_buttons(ui, app);
+}
+
+/// Up and down, for lasers whose controller moves the head's height (to set the focus).
+fn z_buttons(ui: &mut Ui, app: &mut App) {
+    let job_running = app.laser.progress.1 > 0 && app.laser.progress.0 < app.laser.progress.1;
+    let on = app.laser.connected && !job_running;
+    let step = app.z_step;
+    ui.horizontal(|ui| {
+        ui.label("Z");
+        for (label, dz, tip) in [("Up", step, "Raise the head (Z+)"), ("Down", -step, "Lower the head (Z−). BurnCraft doesn't know how much room there is: use small steps near the work.")] {
+            let why = if job_running { "Not during a job" } else { "Connect the laser first" };
+            if ui.add_enabled(on, egui::Button::new(label)).on_hover_text(tip).on_disabled_hover_text(why).clicked() {
+                app.jog_z(dz);
+            }
+        }
+        ui.add_space(6.0);
+        for s in [0.1, 0.5, 1.0, 5.0] {
+            ui.selectable_value(&mut app.z_step, s, fmt_num(s));
+        }
+        ui.label("mm");
+    });
+}
+
+/// The machine's own G-code buttons under the console, and a small editor for them.
+fn macro_buttons(ui: &mut Ui, app: &mut App) {
+    let job_running = app.laser.progress.1 > 0 && app.laser.progress.0 < app.laser.progress.1;
+    let connected = app.laser.connected;
+    ui.separator();
+    ui.label(RichText::new("Macros").strong());
+    ui.horizontal_wrapped(|ui| {
+        let mut to_send: Option<(String, Vec<String>)> = None;
+        for m in &app.settings.device.macros {
+            let lines = m.lines();
+            let not_now = m.not_during_job();
+            let allowed = connected && !lines.is_empty() && (!job_running || (m.during_job && not_now.is_none()));
+            let name = if m.name.trim().is_empty() { "(unnamed)" } else { m.name.trim() };
+            let tip = if lines.is_empty() { "Empty: add G-code in Edit macros".to_string() } else { lines.join("\n") };
+            let r = ui
+                .add_enabled(allowed, egui::Button::new(name))
+                .on_hover_text(tip)
+                .on_disabled_hover_text(if !connected {
+                    "Connect the laser first".to_string()
+                } else if job_running && !m.during_job {
+                    "Blocked while a job is running (tick \"Allow during a job\" in Edit macros to change that)".into()
+                } else {
+                    match &not_now {
+                        Some(l) if job_running => format!("Can't run during a job: \"{l}\" could spoil the burn. Only M commands such as M8 and M9 can."),
+                        _ => "Nothing to send: add G-code in Edit macros".into(),
+                    }
+                });
+            if r.clicked() {
+                to_send = Some((name.to_string(), lines));
+            }
+        }
+        if let Some((name, lines)) = to_send {
+            app.laser.log(format!("> [{name}]"));
+            for l in &lines {
+                app.laser.log(format!("> {l}"));
+            }
+            // during a job it goes ahead of the rest of the job, not after it
+            app.laser.send(if job_running { Cmd::SendNow(lines) } else { Cmd::Send(lines) });
+        }
+    });
+    let before = app.settings.device.macros.clone();
+    egui::CollapsingHeader::new("Edit macros").id_salt("edit_macros").show(ui, |ui| {
+        let macros = &mut app.settings.device.macros;
+        let (mut remove, mut up): (Option<usize>, Option<usize>) = (None, None);
+        let n = macros.len();
+        for (i, m) in macros.iter_mut().enumerate() {
+            ui.push_id(i, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut m.name).hint_text("Button name").desired_width(110.0));
+                    if ui.add_enabled(i > 0, egui::Button::new("↑").small()).on_hover_text("Move earlier").clicked() {
+                        up = Some(i);
+                    }
+                    if ui.add_enabled(i + 1 < n, egui::Button::new("↓").small()).on_hover_text("Move later").clicked() {
+                        up = Some(i + 1);
+                    }
+                    if ui.add(egui::Button::new("✕").small()).on_hover_text("Delete this macro").clicked() {
+                        remove = Some(i);
+                    }
+                });
+                ui.add(egui::TextEdit::multiline(&mut m.gcode).hint_text("G-code, one command per line, e.g. M8").code_editor().desired_rows(2).desired_width(f32::INFINITY));
+                ui.checkbox(&mut m.during_job, "Allow during a job").on_hover_text("Off by default: a stray move in the middle of a burn ruins the work. Turn on for harmless ones such as air assist. Only M commands that leave the head and the beam alone can run then.");
+            });
+            ui.add_space(4.0);
+        }
+        if let Some(i) = up {
+            macros.swap(i - 1, i);
+        }
+        if let Some(i) = remove {
+            macros.remove(i);
+        }
+        if ui.button("+ Add macro").clicked() {
+            macros.push(crate::gcode::Macro { name: "New macro".into(), ..Default::default() });
+        }
+        ui.label(RichText::new("Macros belong to this laser. Blank lines and lines starting with ; are skipped.").size(11.0));
+    });
+    // saved once typing has finished, not on every key
+    let dirty_id = ui.make_persistent_id("macros_unsaved");
+    if app.settings.device.macros != before {
+        ui.data_mut(|d| d.insert_temp(dirty_id, true));
+    }
+    if ui.data(|d| d.get_temp::<bool>(dirty_id).unwrap_or(false)) && !ui.input(|i| i.pointer.any_down()) && !ui.ctx().egui_wants_keyboard_input() {
+        ui.data_mut(|d| d.insert_temp(dirty_id, false));
+        app.save_settings(ui.input(|i| i.time));
+    }
 }
 
 /// Start from: where Frame, Start and Save G-code put the job on the laser.

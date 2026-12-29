@@ -16,6 +16,8 @@ K40 / M2 Nano support (`src/k40.rs`) is ported from K40 Whisperer 0.68 by Scorch
 The EZCad2 (.ezd) import (`src/ezd.rs`) follows the file layout worked out in MeerK40t,
 <https://github.com/meerk40t/meerk40t>, and galvo support (`src/galvo.rs`) follows MeerK40t's galvo driver
 (`meerk40t/balormk`): its USB protocol, command numbers, start-up sequence, unit conversions and defaults.
+Ruida support (`src/ruida.rs`) follows its Ruida driver (`meerk40t/ruida`): the job header, command numbers and
+network answers.
 
 ```text
 MIT License

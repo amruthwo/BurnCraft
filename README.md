@@ -73,8 +73,13 @@ with **Preview** and **Frame** at low power before burning it for real.
   console, estimated/elapsed/remaining time. Animated job preview with play and speed controls; G-code export.
   K40 lasers with the M2 Nano board over USB (home, frame, start, stop, `.egv` files; not yet tested on every
   board). Galvo lasers with an EZCad2 / JCZ (LMC) board over USB: fiber, UV and CO2 sources, lens correction
-  files, red-pointer framing (not yet tested on a real machine). Ruida DSP controllers: save `.rd` files or send
-  jobs over the network. Shapes outside the bed are left out.
+  files, red-pointer framing (not yet tested on a real machine). Ruida DSP controllers: save `.rd` files or send,
+  frame, pause and stop jobs over the network (not yet tested on a real machine). Marlin and Snapmaker 2.0 over
+  USB (also not yet tested on real machines). Bambu Lab R1: experimental G-code files for Bambu Suite, using the
+  profile Bambu publishes (not yet tested on a real machine). Z buttons and your own G-code macro buttons. Shapes outside the bed are left out.
+* **Testers wanted:** if you have a Ruida, Marlin, Snapmaker 2.0 or Bambu Lab R1 laser, please
+  [tell us how it went](https://github.com/amruthwo/BurnCraft/issues/new?template=hardware_test.yml), good or bad.
+  Issues and pull requests are welcome.
 * Test & Calibrate: power × speed grids, cut-through ladders, line interval, focus ramp, kerf and fit, picture
   modes, color on metal (MOPA) and fine detail tests, each square with its own settings; a material library to
   save the settings that worked, apply them to layers and share them as a file.
@@ -156,8 +161,13 @@ later version. See [LICENSE](LICENSE).
 - Galvo (JCZ / LMC board) support and the EZCad2 file layout follow the open-source
   [MeerK40t](https://github.com/meerk40t/meerk40t) project (MIT license).
 - Their license notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
-- Contributors: [@0xF1o](https://github.com/0xF1o) (GRBL lasers over Web Serial in the browser) and
+- Contributors: [@0xF1o](https://github.com/0xF1o) (GRBL lasers over Web Serial in the browser),
+  [@gammasugarzas](https://github.com/gammasugarzas) (macro buttons) and
   [@3ddruck12](https://github.com/3ddruck12) (the machine origin setting's idea and design). Thank you!
+- Reports that shaped BurnCraft: [@adman234](https://github.com/adman234) (what was wrong with Ruida network jobs),
+  [@matteo-bottero](https://github.com/matteo-bottero) (Marlin's problems and how Snapmaker 2.0 works),
+  [@Toomanyhurdles](https://github.com/Toomanyhurdles) (Ruida's missing Stop, and an outdated dependency) and
+  [@fodiator](https://github.com/fodiator) (Z buttons). Thank you!
 - SVG files are read with [usvg](https://github.com/linebender/resvg) (MIT / Apache-2.0).
 - PDF files are read and written with [lopdf](https://github.com/J-F-Liu/lopdf) (MIT), `.burn` files use
   [zip](https://github.com/zip-rs/zip2) (MIT), and PNG export draws with

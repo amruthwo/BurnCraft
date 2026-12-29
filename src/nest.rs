@@ -984,14 +984,32 @@ mod tests {
         }
     }
 
+    /// Has the nest begun placing parts? (How soon depends on the computer: slow ones, like GitHub's shared
+    /// test machines, can need more than a second to prepare this job.)
+    fn placing(p: &Progress) -> bool {
+        p.preparing.is_none() && p.placed > 0
+    }
+
     #[test]
     fn a_slow_nest_stops_at_the_time_limit() {
-        let (doc, set, job) = slow_job();
+        let (doc, mut set, _) = slow_job();
+        let sel: Vec<usize> = (0..doc.shapes.len()).collect();
+        // time how long this computer takes to begin placing, then give it a few times that
+        set.time_limit = 600.0;
+        let stop = AtomicBool::new(false);
+        let t = std::time::Instant::now();
+        run(&prepare(&doc, &sel, 400.0, 400.0, &set).unwrap(), &stop, &|p| {
+            if placing(&p) {
+                stop.store(true, Ordering::Relaxed);
+            }
+        });
+        set.time_limit = (t.elapsed().as_secs_f64() * 4.0).max(1.0);
+        let job = prepare(&doc, &sel, 400.0, 400.0, &set).unwrap();
         let t = std::time::Instant::now();
         let r = run(&job, &AtomicBool::new(false), &|_| {});
         let took = t.elapsed().as_secs_f64();
-        assert!(r.placed.len() >= 10, "only {} placed in {took:.2} s", r.placed.len());
-        assert!(took < set.time_limit + 0.5, "took {took:.2} s with a {} s limit", set.time_limit);
+        assert!(took >= set.time_limit - 0.05, "used only {took:.2} s of {:.2} s", set.time_limit);
+        assert!(took < set.time_limit + 0.5, "took {took:.2} s with a {:.2} s limit", set.time_limit);
         valid(&doc, &set, &job, &r);
     }
 
@@ -1003,12 +1021,20 @@ mod tests {
         let job = prepare(&doc, &sel, 400.0, 400.0, &set).unwrap();
         let stop = std::sync::Arc::new(AtomicBool::new(false));
         let s2 = stop.clone();
+        let (begun, wait) = std::sync::mpsc::channel();
         let presser = std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(800));
+            // press Stop from another thread, partway through placing
+            let _ = wait.recv();
+            std::thread::sleep(std::time::Duration::from_millis(130));
+            let at = std::time::Instant::now();
             s2.store(true, Ordering::Relaxed);
-            std::time::Instant::now()
+            at
         });
-        let r = run(&job, &stop, &|_| {});
+        let r = run(&job, &stop, &|p| {
+            if placing(&p) {
+                let _ = begun.send(());
+            }
+        });
         let ended = std::time::Instant::now();
         let pressed = presser.join().unwrap();
         let after = ended.saturating_duration_since(pressed).as_secs_f64();

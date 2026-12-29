@@ -107,12 +107,13 @@ async fn driver() {
     loop {
         while let Some(c) = COMMANDS.with(|q| q.borrow_mut().pop_front()) {
             match c {
-                Cmd::Connect { baud, .. } => {
+                Cmd::Connect { baud, marlin, .. } => {
                     close(&mut open, &mut waiting).await;
                     link.clear();
                     match open_port(baud).await {
                         Ok(o) => {
                             open = Some(o);
+                            link.connect(marlin);
                             LINKED.with(|l| l.set(true));
                             emit(Event::Connected(port_label()));
                             spawn_local(hold_wake_lock());
@@ -126,12 +127,10 @@ async fn driver() {
                     emit(Event::Disconnected("Disconnected".into()));
                 }
                 Cmd::Send(lines) => link.queue(lines),
+                Cmd::SendNow(lines) => link.send_now(lines),
                 Cmd::Realtime(b) => {
-                    if let Some(o) = &open {
+                    if let (Some(b), Some(o)) = (link.realtime(b, &mut out), &open) {
                         let _ = write(&o.writer, &[b]).await;
-                    }
-                    if b == 0x18 {
-                        link.clear();
                     }
                 }
                 Cmd::ClearQueue => link.clear(),
@@ -143,7 +142,9 @@ async fn driver() {
                 lost = write(&o.writer, format!("{line}\n").as_bytes()).await.is_err();
             }
             if !lost && now() - last_status > 250.0 {
-                lost = write(&o.writer, b"?").await.is_err();
+                if let Some(q) = link.poll() {
+                    lost = write(&o.writer, q.as_bytes()).await.is_err();
+                }
                 last_status = now();
             }
         }

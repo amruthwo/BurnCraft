@@ -43,6 +43,7 @@ mod pdf;
 mod platform;
 mod raster;
 mod relations;
+mod r1;
 mod ruida;
 mod ribbon;
 mod rotary;
@@ -243,6 +244,15 @@ impl Root {
                         let r = crate::nest::run(&job, &std::sync::atomic::AtomicBool::new(false), &|_| {});
                         app.nest_result = Some((r, app.rev));
                     }
+                }
+                "r1" => {
+                    // the laser panel as it looks before Bambu's profile is imported
+                    app.settings.device.controller = gcode::Controller::BambuR1;
+                    app.side_tab = app::SideTab::Laser;
+                }
+                "untested" => {
+                    app.settings.device.controller = gcode::Controller::BambuR1;
+                    app.confirm_untested = Some(actions::Action::ExportGcode);
                 }
                 "galvo" => {
                     app.settings.device.controller = gcode::Controller::EzCad2;
@@ -632,13 +642,13 @@ impl eframe::App for Root {
             app.zoom_to_fit_all();
         }
         // a network send finished?
-        let done = app.net_job.as_ref().and_then(|s| s.lock().ok().and_then(|mut g| g.take()));
+        let done = app.net_job.as_ref().and_then(|s| s.result.lock().ok().and_then(|mut g| g.take()));
         if let Some(r) = done {
             app.net_job = None;
             let now = ctx.input(|i| i.time);
             match r {
                 Ok(m) => app.toast(m, now),
-                Err(e) => app.error(format!("Could not send the job: {e}"), now),
+                Err(e) => app.error(format!("Ruida: {e}"), now),
             }
         } else if app.net_job.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(200));

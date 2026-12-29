@@ -4,7 +4,7 @@
 
 Open **Settings** (gear icon, top right):
 
-- **Controller**: G-code controllers (GRBL, GRBL-M3, GRBL-LPC, FluidNC, Smoothieware, Marlin, RepRap/Duet, LinuxCNC, custom G-code), K40 lasers with the M2 Nano board, galvo lasers with an EZCad2 / JCZ board, and Ruida DSP controllers. Trocen, TopWisdom, EZCad3 and BSL galvo controllers are listed but not supported yet.
+- **Controller**: G-code controllers (GRBL, GRBL-M3, GRBL-LPC, FluidNC, Smoothieware, Marlin, Snapmaker 2.0, RepRap/Duet, LinuxCNC, custom G-code), K40 lasers with the M2 Nano board, galvo lasers with an EZCad2 / JCZ board, Ruida DSP controllers, and the Bambu Lab R1 (experimental: saves files for Bambu Suite). Trocen, TopWisdom, EZCad3 and BSL galvo controllers are listed but not supported yet.
 - **Origin**: where the laser's (0, 0) is: the front-left corner (the usual), another corner or the center. The cross on the bed, the rulers, the cursor position and the X / Y boxes in Properties count from it. Your design stays where it is on the bed.
   - **G-code lasers (GRBL and others):** choose the point where your laser says X 0 Y 0 (usually where it homes). Frame, Start, jogging and saved G-code are sent counting from there, and the arrows still move the head the way they point. Check it once: jog a little with the arrows and see that the head goes the same way.
   - **K40, Ruida and galvo lasers:** only the numbering on screen changes. These lasers keep their own home and coordinates, so jobs burn in the same place as before.
