@@ -9,6 +9,7 @@
 //! Fonts are never embedded, only their names. Reading is careful: only these names are read, nothing outside
 //! the file is followed, odd paths are refused, and sizes are limited.
 
+use crate::lang::{tr, tf};
 use crate::geom::*;
 use crate::model::*;
 use crate::xml::Node;
@@ -291,55 +292,55 @@ fn thumbnail(doc: &Document) -> Option<Vec<u8>> {
 
 /// Read a `.burn` file.
 pub fn load(data: &[u8]) -> Result<Loaded, String> {
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(data)).map_err(|_| "This isn't a BurnCraft project (.burn) file, or it's damaged.".to_string())?;
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(data)).map_err(|_| tr("This isn't a BurnCraft project (.burn) file, or it's damaged.").to_string())?;
     if zip.len() > MAX_ENTRIES {
-        return Err("This .burn file has too many parts to be a BurnCraft project.".into());
+        return Err(tr("This .burn file has too many parts to be a BurnCraft project.").into());
     }
     let mut json_text: Option<String> = None;
     let mut images: std::collections::HashMap<String, Vec<u8>> = Default::default();
     let mut total: u64 = 0;
     for i in 0..zip.len() {
-        let mut f = zip.by_index(i).map_err(|e| format!("This .burn file is damaged: {e}"))?;
-        let name = f.name().map(|n| n.to_string()).map_err(|_| "This .burn file has a part with an unreadable name, so it wasn't opened.".to_string())?;
+        let mut f = zip.by_index(i).map_err(|e| tf!("This .burn file is damaged: {e}", e = e))?;
+        let name = f.name().map(|n| n.to_string()).map_err(|_| tr("This .burn file has a part with an unreadable name, so it wasn't opened.").to_string())?;
         // refuse odd names (paths that climb out or start at the root), and only read the expected parts
         if f.enclosed_name().is_none() || name.contains('\\') || name.starts_with('/') || name.split('/').any(|p| p == "..") {
-            return Err(format!("This .burn file has a part with an unsafe name ({name}), so it wasn't opened."));
+            return Err(tf!("This .burn file has a part with an unsafe name ({name}), so it wasn't opened.", name = name));
         }
         let wanted = name == "burncraft.json" || name.strip_prefix("images/").is_some_and(safe_image_name);
         if !wanted {
             continue;
         }
         if f.size() > MAX_ENTRY {
-            return Err(format!("A part of this .burn file is too big ({name})."));
+            return Err(tf!("A part of this .burn file is too big ({name}).", name = name));
         }
         let mut buf = Vec::new();
         // the size in the header can lie: never read more than the limit
-        (&mut f).take(MAX_ENTRY + 1).read_to_end(&mut buf).map_err(|e| format!("This .burn file is damaged: {e}"))?;
+        (&mut f).take(MAX_ENTRY + 1).read_to_end(&mut buf).map_err(|e| tf!("This .burn file is damaged: {e}", e = e))?;
         if buf.len() as u64 > MAX_ENTRY {
-            return Err(format!("A part of this .burn file is too big ({name})."));
+            return Err(tf!("A part of this .burn file is too big ({name}).", name = name));
         }
         total += buf.len() as u64;
         if total > MAX_TOTAL {
-            return Err("This .burn file unpacks to more than 1 GB, so it wasn't opened.".into());
+            return Err(tr("This .burn file unpacks to more than 1 GB, so it wasn't opened.").into());
         }
         if name == "burncraft.json" {
-            json_text = Some(String::from_utf8(buf).map_err(|_| "This .burn file's project data is damaged.".to_string())?);
+            json_text = Some(String::from_utf8(buf).map_err(|_| tr("This .burn file's project data is damaged.").to_string())?);
         } else {
             images.insert(name, buf);
         }
     }
-    let text = json_text.ok_or("This .burn file has no project in it.")?;
-    let file: Value = serde_json::from_str(&text).map_err(|e| format!("This .burn file's project data is damaged: {e}"))?;
+    let text = json_text.ok_or(tr("This .burn file has no project in it."))?;
+    let file: Value = serde_json::from_str(&text).map_err(|e| tf!("This .burn file's project data is damaged: {e}", e = e))?;
     if file.get("format").and_then(|v| v.as_str()) != Some(FORMAT) {
-        return Err("This isn't a BurnCraft project (.burn) file.".into());
+        return Err(tr("This isn't a BurnCraft project (.burn) file.").into());
     }
     let mut warnings = Vec::new();
     let version = file.get("format_version").and_then(|v| v.as_u64()).unwrap_or(1);
     if version > VERSION {
         let by = file.get("written_by").and_then(|v| v.as_str()).unwrap_or("a newer BurnCraft");
-        warnings.push(format!("This project was made by a newer BurnCraft ({by}). Everything this version understands was opened; update BurnCraft to see the rest."));
+        warnings.push(tf!("This project was made by a newer BurnCraft ({by}). Everything this version understands was opened; update BurnCraft to see the rest.", by = by));
     }
-    let p = file.get("project").and_then(|v| v.as_object()).ok_or("This .burn file has no project in it.")?;
+    let p = file.get("project").and_then(|v| v.as_object()).ok_or(tr("This .burn file has no project in it."))?;
     let mut doc = Document::default();
     let mut ctx = ReadCtx { images: &images, warnings: &mut warnings };
     doc.title = p.get("title").and_then(|v| v.as_str()).map(String::from);
@@ -490,11 +491,11 @@ impl ReadCtx<'_> {
             "picture" => {
                 let file = s(o, "file");
                 let Some(bytes) = self.images.get(&file) else {
-                    self.warnings.push(format!("A picture ({file}) is missing from this .burn file."));
+                    self.warnings.push(tf!("A picture ({file}) is missing from this .burn file.", file = file));
                     return None;
                 };
                 let Some(mut data) = crate::lbrn::decode_bitmap(bytes.clone(), &s(o, "source_file")) else {
-                    self.warnings.push(format!("A picture ({file}) in this .burn file couldn't be read."));
+                    self.warnings.push(tf!("A picture ({file}) in this .burn file couldn't be read.", file = file));
                     return None;
                 };
                 data.source_file = s(o, "source_file");
@@ -516,7 +517,7 @@ impl ReadCtx<'_> {
                 ShapeKind::Group(ch)
             }
             other => {
-                self.warnings.push(format!("A kind of shape this BurnCraft doesn't know (\u{201c}{other}\u{201d}) was left out."));
+                self.warnings.push(tf!("A kind of shape this BurnCraft doesn't know (\u{201c}{other}\u{201d}) was left out.", other = other));
                 return None;
             }
         };

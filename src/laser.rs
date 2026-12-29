@@ -1,6 +1,7 @@
 //! Talking to a GRBL laser: on a background thread over a serial port on the desktop, through the browser's
 //! Web Serial port in the browser (`crate::laser_web`). Both speak the same `Link` protocol.
 
+use crate::lang::{tr, tf};
 use std::collections::VecDeque;
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::{Read, Write};
@@ -339,7 +340,7 @@ impl Link {
             // the board restarted: whatever it was doing is lost (but not what waits for it to start up)
             if self.ready {
                 if !self.queue.is_empty() {
-                    out(Event::Line("The laser restarted, so the job was stopped.".into()));
+                    out(Event::Line(tr("The laser restarted, so the job was stopped.").into()));
                     out(Event::Progress { sent: 0, total: 0 });
                 }
                 self.clear();
@@ -394,13 +395,13 @@ fn worker(rx: Receiver<Cmd>, tx: Sender<Event>) {
                         send(Event::Connected(name));
                     }
                     Err(e) => {
-                        send(Event::Disconnected(format!("Could not open {name}: {e}")));
+                        send(Event::Disconnected(tf!("Could not open {name}: {e}", name = name, e = e)));
                     }
                 },
                 Ok(Cmd::Disconnect) => {
                     port = None;
                     link.clear();
-                    send(Event::Disconnected("Disconnected".into()));
+                    send(Event::Disconnected(tr("Disconnected").into()));
                 }
                 Ok(Cmd::Send(lines)) => link.queue(lines),
                 Ok(Cmd::SendNow(lines)) => link.send_now(lines),
@@ -419,7 +420,7 @@ fn worker(rx: Receiver<Cmd>, tx: Sender<Event>) {
         if let Some(l) = link.next(&mut send) {
             if p.write_all(format!("{l}\n").as_bytes()).is_err() {
                 port = None;
-                send(Event::Disconnected("Connection lost".into()));
+                send(Event::Disconnected(tr("Connection lost").into()));
                 continue;
             }
         }
@@ -437,7 +438,7 @@ fn worker(rx: Receiver<Cmd>, tx: Sender<Event>) {
             Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {}
             Err(_) => {
                 port = None;
-                send(Event::Disconnected("Connection lost".into()));
+                send(Event::Disconnected(tr("Connection lost").into()));
             }
         }
     }

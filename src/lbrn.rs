@@ -1,5 +1,6 @@
 //! Reading and writing LightBurn projects (.lbrn2 and the older .lbrn).
 
+use crate::lang::{tr, tf};
 use crate::geom::*;
 use crate::model::*;
 use crate::xml::{self, Node};
@@ -33,7 +34,7 @@ pub struct Loaded {
 pub fn load_str(src: &str) -> Result<Loaded, String> {
     let root = xml::parse(src)?;
     if !root.name.ends_with("Project") {
-        return Err(format!("not a LightBurn project (root element is <{}>)", root.name));
+        return Err(tf!("not a LightBurn project (root element is <{0}>)", 0 = root.name));
     }
     let mut doc = Document::default();
     let mut warnings = Vec::new();
@@ -369,7 +370,7 @@ fn parse_shape(n: &Node, shared: &mut Shared, warnings: &mut Vec<String>) -> Opt
             let data_b64 = n.attr("Data").unwrap_or("");
             let bytes = base64::engine::general_purpose::STANDARD.decode(data_b64.trim()).unwrap_or_default();
             let Some(bd) = decode_bitmap(bytes, n.attr("File").unwrap_or("")) else {
-                warnings.push("An image in the project could not be decoded and was skipped.".into());
+                warnings.push(tr("An image in the project could not be decoded and was skipped.").into());
                 return None;
             };
             let dither = n.attr("BcDither").and_then(|d| Dither::ALL.into_iter().find(|x| format!("{x:?}") == d));
@@ -404,7 +405,7 @@ fn parse_shape(n: &Node, shared: &mut Shared, warnings: &mut Vec<String>) -> Opt
             match parse_path_data(n, shared) {
                 Some(pd) => ShapeKind::Path(pd),
                 None => {
-                    warnings.push(format!("Skipped a \u{201c}{other}\u{201d} shape BurnCraft can't show yet."));
+                    warnings.push(tf!("Skipped a \u{201c}{other}\u{201d} shape BurnCraft can't show yet.", other = other));
                     return None;
                 }
             }

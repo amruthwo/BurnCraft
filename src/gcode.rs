@@ -1,5 +1,6 @@
 //! G-code generation for GRBL-style lasers, plus a toolpath for the preview window.
 
+use crate::lang::{tr, tf};
 use crate::geom::*;
 use crate::imaging;
 use crate::model::*;
@@ -113,23 +114,23 @@ impl Controller {
     pub fn label(self) -> &'static str {
         match self {
             Controller::Grbl => "GRBL",
-            Controller::GrblM3 => "GRBL-M3 (constant power)",
-            Controller::GrblLpc => "GRBL-LPC",
-            Controller::FluidNc => "FluidNC / ESP32 GRBL",
-            Controller::Smoothie => "Smoothieware",
-            Controller::Marlin => "Marlin",
-            Controller::Snapmaker2 => "Snapmaker 2.0 (A150/A250/A350)",
-            Controller::RepRap => "RepRapFirmware (Duet)",
-            Controller::LinuxCnc => "LinuxCNC",
-            Controller::Custom => "Custom G-code",
-            Controller::BambuR1 => "Bambu Lab R1 (experimental)",
-            Controller::Ruida => "Ruida (RDC644x, 6445...)",
-            Controller::Trocen => "Trocen (AWC)",
-            Controller::TopWisdom => "TopWisdom",
-            Controller::EzCad2 => "EZCad2 / JCZ (fiber, UV, CO2 galvo)",
-            Controller::EzCad3 => "EZCad3",
-            Controller::Bsl => "BSL galvo",
-            Controller::K40Nano => "K40 (Lihuiyu M2 Nano)",
+            Controller::GrblM3 => tr("GRBL-M3 (constant power)"),
+            Controller::GrblLpc => tr("GRBL-LPC"),
+            Controller::FluidNc => tr("FluidNC / ESP32 GRBL"),
+            Controller::Smoothie => tr("Smoothieware"),
+            Controller::Marlin => tr("Marlin"),
+            Controller::Snapmaker2 => tr("Snapmaker 2.0 (A150/A250/A350)"),
+            Controller::RepRap => tr("RepRapFirmware (Duet)"),
+            Controller::LinuxCnc => tr("LinuxCNC"),
+            Controller::Custom => tr("Custom G-code"),
+            Controller::BambuR1 => tr("Bambu Lab R1 (experimental)"),
+            Controller::Ruida => tr("Ruida (RDC644x, 6445...)"),
+            Controller::Trocen => tr("Trocen (AWC)"),
+            Controller::TopWisdom => tr("TopWisdom"),
+            Controller::EzCad2 => tr("EZCad2 / JCZ (fiber, UV, CO2 galvo)"),
+            Controller::EzCad3 => tr("EZCad3"),
+            Controller::Bsl => tr("BSL galvo"),
+            Controller::K40Nano => tr("K40 (Lihuiyu M2 Nano)"),
         }
     }
     pub fn id(self) -> &'static str {
@@ -321,8 +322,8 @@ pub const LBDEV_DEFAULT_WIDTH: f64 = 300.0;
 pub const LBDEV_DEFAULT_HEIGHT: f64 = 200.0;
 
 pub fn devices_from_lbdev(text: &str) -> Result<(Vec<Device>, Vec<String>), String> {
-    let v: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("not a device profile ({e})"))?;
-    let list = v.get("DeviceList").and_then(|l| l.as_array()).ok_or("no \"DeviceList\" in this file")?;
+    let v: serde_json::Value = serde_json::from_str(text).map_err(|e| tf!("not a device profile ({e})", e = e))?;
+    let list = v.get("DeviceList").and_then(|l| l.as_array()).ok_or(tr("no \"DeviceList\" in this file"))?;
     let (mut out, mut notes) = (Vec::new(), Vec::new());
     for d in list {
         if crate::r1::is_r1(d) {
@@ -336,7 +337,7 @@ pub fn devices_from_lbdev(text: &str) -> Result<(Vec<Device>, Vec<String>), Stri
         let num = |k: &str, def: f64| d.get(k).and_then(|x| x.as_f64()).filter(|x| *x > 0.0).unwrap_or(def);
         // BurnCraft speaks G-code (GRBL and friends); DSP / galvo controllers use their own protocols
         if Controller::from_lightburn(&kind).support() == Support::NotYet {
-            notes.push(format!("{name} ({kind}) uses a controller BurnCraft can't drive yet; its size was still read."));
+            notes.push(tf!("{name} ({kind}) uses a controller BurnCraft can't drive yet; its size was still read.", name = name, kind = kind));
         }
         let controller = Controller::from_lightburn(&kind);
         let mut dev = Device { name, width: num("Width", LBDEV_DEFAULT_WIDTH), height: num("Height", LBDEV_DEFAULT_HEIGHT), controller, s_max: controller.default_s_max(), baud: controller.default_baud(), dynamic_power: controller.has_dynamic(), ..Device::default() };
@@ -358,7 +359,7 @@ pub fn devices_from_lbdev(text: &str) -> Result<(Vec<Device>, Vec<String>), Stri
         out.push(dev);
     }
     if out.is_empty() {
-        return Err("the device list in this file is empty".into());
+        return Err(tr("the device list in this file is empty").into());
     }
     Ok((out, notes))
 }
@@ -409,9 +410,9 @@ impl StartFrom {
     pub const ALL: [StartFrom; 3] = [StartFrom::Absolute, StartFrom::UserOrigin, StartFrom::CurrentPosition];
     pub fn label(self) -> &'static str {
         match self {
-            StartFrom::Absolute => "Absolute coordinates",
-            StartFrom::UserOrigin => "User origin",
-            StartFrom::CurrentPosition => "Current position",
+            StartFrom::Absolute => tr("Absolute coordinates"),
+            StartFrom::UserOrigin => tr("User origin"),
+            StartFrom::CurrentPosition => tr("Current position"),
         }
     }
 }
@@ -644,6 +645,11 @@ pub fn build_job(doc: &Document, dev: &Device, only: Option<&[usize]>) -> Job {
 
 /// Build the job, placed on the laser as `place` says (Start from).
 pub fn build_job_placed(doc: &Document, dev: &Device, only: Option<&[usize]>, place: &Placement) -> Job {
+    // the notes in a job file stay in English
+    crate::lang::english(|| build_job_english(doc, dev, only, place))
+}
+
+fn build_job_english(doc: &Document, dev: &Device, only: Option<&[usize]>, place: &Placement) -> Job {
     let mut em = Emitter { dev, bed: place.bed, frequency: 0.0, pulse_width: None, tab_points: Vec::new(), out: String::new(), pos: place.start, moves: Vec::new(), cut_len: 0.0, travel_len: 0.0, secs: 0.0, cut_secs: 0.0, travel_secs: 0.0, last_f: -1.0, last_s: -1.0 };
     em.out.push_str(&format!("; BurnCraft {} - GRBL G-code\n; Device: {} ({} x {} mm)\n", env!("CARGO_PKG_VERSION"), dev.name, dev.width, dev.height));
     // Header: "G00 G17 G40 " (rapid, XY plane, no cutter compensation) + G21 (G20 in inches) + G54,
@@ -654,7 +660,7 @@ pub fn build_job_placed(doc: &Document, dev: &Device, only: Option<&[usize]>, pl
     } else {
         em.out.push_str(&format!("{HEADER_MODES}G21 {HEADER_WORK}\n{ABSOLUTE}\n"));
     }
-    em.out.push_str(&format!("; Controller: {}\n", dev.controller.label()));
+    em.out.push_str(&format!("; Controller: {}\n", crate::lang::english(|| dev.controller.label())));
     em.out.push_str(dev.controller.header());
     for l in &place.before {
         em.out.push_str(l);
@@ -721,7 +727,7 @@ pub fn build_job_placed(doc: &Document, dev: &Device, only: Option<&[usize]>, pl
         if on.is_empty() {
             continue;
         }
-        em.out.push_str(&format!("; Layer {} ({}) - {}, {} mm/s, {}%\n", cs.name, layer_name(cs.index), cs.mode.label(), fmt_num(cs.speed), fmt_num(cs.max_power)));
+        em.out.push_str(&format!("; Layer {} ({}) - {}, {} mm/s, {}%\n", cs.name, layer_name(cs.index), crate::lang::english(|| cs.mode.label()), fmt_num(cs.speed), fmt_num(cs.max_power)));
         em.out.push_str(&laser_on_line(dev, cs));
         em.out.push('\n');
         if cs.air_assist {
@@ -1133,7 +1139,7 @@ pub fn check_moves_from(lines: &[String], w: f64, h: f64, check_y: bool, pos: Op
         }
         let k = if l_inch { 25.4 } else { 1.0 };
         let (x, y) = (x.map(|v| v * k), y.map(|v| v * k));
-        let refuse = || Err("This would move outside the work area, so it wasn't sent. Check the work area size in Settings and that nothing is off the bed.".to_string());
+        let refuse = || Err(tr("This would move outside the work area, so it wasn't sent. Check the work area size in Settings and that nothing is off the bed.").to_string());
         if l_abs {
             let (x, y) = (x.map(|v| v + origin.0), y.map(|v| v + origin.1));
             if x.is_some_and(|v| outside(v, w)) || (check_y && y.is_some_and(|v| outside(v, h))) {
@@ -1164,11 +1170,11 @@ pub fn valid_origin(o: [u8; 2]) -> [u8; 2] {
 
 pub fn origin_name(o: [u8; 2]) -> &'static str {
     match valid_origin(o) {
-        [2, 0] => "Front right",
-        [0, 2] => "Rear left",
-        [2, 2] => "Rear right",
-        [1, 1] => "Center",
-        _ => "Front left",
+        [2, 0] => tr("Front right"),
+        [0, 2] => tr("Rear left"),
+        [2, 2] => tr("Rear right"),
+        [1, 1] => tr("Center"),
+        _ => tr("Front left"),
     }
 }
 

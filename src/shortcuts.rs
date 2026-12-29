@@ -1,5 +1,6 @@
 //! Configurable keyboard shortcuts: chords, presets, conflict detection.
 
+use crate::lang::tr;
 use crate::actions::Action;
 use egui::{Key, Modifiers};
 use std::collections::BTreeMap;
@@ -150,8 +151,8 @@ pub enum Preset {
 impl Preset {
     pub fn label(self) -> &'static str {
         match self {
-            Preset::LightBurn => "LightBurn style",
-            Preset::Cad => "CAD style (Fusion 360 / Onshape)",
+            Preset::LightBurn => tr("LightBurn style"),
+            Preset::Cad => tr("CAD style (Fusion 360 / Onshape)"),
         }
     }
     pub fn id(self) -> &'static str {

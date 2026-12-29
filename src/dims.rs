@@ -1,6 +1,7 @@
 //! Dimensions for the dimension tool: measure segments, arcs/fillets, circles and boxes, and change them by
 //! typing a new value (CAD-style driving dimensions, without a full constraint solver).
 
+use crate::lang::tr;
 use crate::geom::*;
 use crate::model::*;
 use std::f64::consts::{PI, TAU};
@@ -57,7 +58,7 @@ impl Dim {
             DimKind::Linear => "",
             DimKind::Radius { .. } => "R ",
             DimKind::Diameter => "Ø ",
-            DimKind::Offset => "Offset ",
+            DimKind::Offset => tr("Offset "),
             DimKind::Angle { .. } => "",
         }
     }

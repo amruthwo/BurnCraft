@@ -1,6 +1,7 @@
 //! Test & Calibrate: labeled test designs, ready to burn. Each cell of a test burns with its own settings
 //! (a `CutOverride` on the shape), so one layer can hold a whole grid of speeds and powers.
 
+use crate::lang::tr;
 use crate::geom::*;
 use crate::model::*;
 
@@ -22,28 +23,28 @@ impl TestKind {
     pub const ALL: [TestKind; 9] = [TestKind::BurnAnt, TestKind::PowerSpeed, TestKind::CutThrough, TestKind::Interval, TestKind::Focus, TestKind::KerfFit, TestKind::Dither, TestKind::Color, TestKind::Detail];
     pub fn label(self) -> &'static str {
         match self {
-            TestKind::PowerSpeed => "Power × speed grid",
-            TestKind::CutThrough => "Cut-through ladder",
-            TestKind::Interval => "Line interval (LPI)",
-            TestKind::Focus => "Focus ramp",
-            TestKind::KerfFit => "Kerf and fit",
-            TestKind::Dither => "Picture modes strip",
-            TestKind::Color => "Color on metal (MOPA fiber)",
-            TestKind::Detail => "Fine detail ladder",
-            TestKind::BurnAnt => "BurnAnt benchmark",
+            TestKind::PowerSpeed => tr("Power × speed grid"),
+            TestKind::CutThrough => tr("Cut-through ladder"),
+            TestKind::Interval => tr("Line interval (LPI)"),
+            TestKind::Focus => tr("Focus ramp"),
+            TestKind::KerfFit => tr("Kerf and fit"),
+            TestKind::Dither => tr("Picture modes strip"),
+            TestKind::Color => tr("Color on metal (MOPA fiber)"),
+            TestKind::Detail => tr("Fine detail ladder"),
+            TestKind::BurnAnt => tr("BurnAnt benchmark"),
         }
     }
     pub fn hint(self) -> &'static str {
         match self {
-            TestKind::PowerSpeed => "A grid of squares, each at its own power (across) and speed (down). Burn it, pick the square you like best, select it and press Save as material.",
-            TestKind::CutThrough => "Squares cut at different speeds (across) and numbers of passes (down). The squares that drop out cut through: the fastest of those is the one to use.",
-            TestKind::Interval => "Filled squares at different line intervals. Pick the lowest number of lines per inch that still looks solid: it burns fastest.",
-            TestKind::Focus => "A long line with a scale. Prop one end of the material up (a few mm), burn, and find where the line is thinnest: that height is the focus.",
-            TestKind::KerfFit => "A kerf gauge (10 pieces in a frame) and a row of slots for your material's thickness. Measure the gap in the gauge and enter it below to get the kerf offset; the slot that fits snugly shows the allowance for joints.",
-            TestKind::Dither => "The same gradient in every picture mode, to compare them on your material.",
-            TestKind::Color => "Filled squares at different frequencies (across) and pulse widths (down), for colors on stainless steel and titanium with a MOPA fiber laser.",
-            TestKind::BurnAnt => "BurnCraft's standard test card (80 × 50 mm, like a Benchy for lasers): a gradient, a dithered ant, fine text, small holes, a washer that drops out when inner and outer cuts go through, and boxes to tick and lines to note your settings. Check the layers' settings for your material first.",
-            TestKind::Detail => "Text from 0.5 to 4 mm tall, holes from 0.2 to 2 mm and line pairs with gaps from 0.05 to 0.5 mm: the smallest you can still read or see is your laser's detail limit.",
+            TestKind::PowerSpeed => tr("A grid of squares, each at its own power (across) and speed (down). Burn it, pick the square you like best, select it and press Save as material."),
+            TestKind::CutThrough => tr("Squares cut at different speeds (across) and numbers of passes (down). The squares that drop out cut through: the fastest of those is the one to use."),
+            TestKind::Interval => tr("Filled squares at different line intervals. Pick the lowest number of lines per inch that still looks solid: it burns fastest."),
+            TestKind::Focus => tr("A long line with a scale. Prop one end of the material up (a few mm), burn, and find where the line is thinnest: that height is the focus."),
+            TestKind::KerfFit => tr("A kerf gauge (10 pieces in a frame) and a row of slots for your material's thickness. Measure the gap in the gauge and enter it below to get the kerf offset; the slot that fits snugly shows the allowance for joints."),
+            TestKind::Dither => tr("The same gradient in every picture mode, to compare them on your material."),
+            TestKind::Color => tr("Filled squares at different frequencies (across) and pulse widths (down), for colors on stainless steel and titanium with a MOPA fiber laser."),
+            TestKind::BurnAnt => tr("BurnCraft's standard test card (80 × 50 mm, like a Benchy for lasers): a gradient, a dithered ant, fine text, small holes, a washer that drops out when inner and outer cuts go through, and boxes to tick and lines to note your settings. Check the layers' settings for your material first."),
+            TestKind::Detail => tr("Text from 0.5 to 4 mm tall, holes from 0.2 to 2 mm and line pairs with gaps from 0.05 to 0.5 mm: the smallest you can still read or see is your laser's detail limit."),
         }
     }
 }
@@ -185,6 +186,11 @@ fn f(v: f64) -> String {
 
 /// Make the test design, centered on the work area of `dev`.
 pub fn generate(p: &TestParams, dev: &crate::gcode::Device) -> Document {
+    // engraved: always in English
+    crate::lang::english(|| generate_english(p, dev))
+}
+
+fn generate_english(p: &TestParams, dev: &crate::gcode::Device) -> Document {
     let mut doc = Document::default();
     // plain settings to start from, not the user's saved layer defaults (extra passes, kerf, Z offset…)
     doc.cuts = [CELLS, LABELS, PICTURES].into_iter().map(CutSetting::new).collect();
@@ -409,6 +415,11 @@ pub fn center_on_bed(doc: &mut Document, dev: &crate::gcode::Device) {
 
 /// The test's settings as text for a Colony tile's QR code.
 pub fn params_code(p: &TestParams, serial: u32, date: &str) -> String {
+    // engraved: always in English
+    crate::lang::english(|| params_code_english(p, serial, date))
+}
+
+fn params_code_english(p: &TestParams, serial: u32, date: &str) -> String {
     let r = |r: &Range, unit: &str| format!("{}-{}{unit} in {}", f(r.min), f(r.max), r.steps.clamp(1, 50));
     let what = match p.kind {
         TestKind::PowerSpeed => format!("{} power {} speed {}", p.mode.label(), r(&p.power, "%"), r(&p.speed, "mm/s")),

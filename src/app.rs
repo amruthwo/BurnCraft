@@ -1,5 +1,6 @@
 //! Application state and command dispatch.
 
+use crate::lang::{tr, tf};
 use crate::actions::Action;
 use crate::gcode::{self, Job};
 use crate::geom::*;
@@ -26,9 +27,9 @@ impl ArcMode {
     pub const ALL: [ArcMode; 3] = [ArcMode::ThreePoint, ArcMode::Center, ArcMode::Tangent];
     pub fn label(self) -> &'static str {
         match self {
-            ArcMode::ThreePoint => "3-point",
-            ArcMode::Center => "Center",
-            ArcMode::Tangent => "Tangent",
+            ArcMode::ThreePoint => tr("3-point"),
+            ArcMode::Center => tr("Center"),
+            ArcMode::Tangent => tr("Tangent"),
         }
     }
 }
@@ -146,27 +147,27 @@ impl Tool {
     }
     pub fn hint(self) -> &'static str {
         match self {
-            Tool::Select => "Click to select · drag left-to-right: shapes fully inside · right-to-left: anything touched · Shift/Ctrl adds",
-            Tool::Pan => "Drag to move the view · scroll to zoom",
-            Tool::Line => "Click to add points · rest on the last point to switch the next segment to an arc · Shift locks horizontal / 45° / vertical · double-click or Enter finishes · click the first point or press C to close",
-            Tool::Relate => "Click nodes, lines or circles (one or two), then pick a relation above · click a relation tag to remove it",
-            Tool::MirrorLine => "Click a straight edge or construction line to mirror the selection about it",
-            Tool::Warp => "Choose a warp above, drag the handles to shape it, then Apply · Esc or another tool cancels",
-            Tool::Tabs => "Click on an outline to add a tab · click a tab to remove it · set the tab width in the layer's settings",
-            Tool::Rect => "Drag to draw · Shift = square · Ctrl = from center",
-            Tool::Ellipse => "Drag to draw · Shift = circle · Ctrl = from center",
-            Tool::Polygon => "Drag to draw · Ctrl = from center · set sides in Properties",
-            Tool::Text => "Click where the text should go, then type in Properties",
-            Tool::Nodes => "Drag points to reshape · double-click a point to remove it",
-            Tool::Measure => "Drag to measure distance and angle",
-            Tool::Pen => "Click for a sharp point · click-and-drag for a smooth curve · Shift snaps angles · Enter or double-click finishes · click the first point or press C to close",
-            Tool::Arc => "3-point: click start, end, then a point on the arc · Center: click center, start, end · Tangent: continue from a line end",
-            Tool::Star => "Drag to draw · Ctrl = from center · set points and depth in the options bar",
-            Tool::Trim => "Click the piece of a line to cut away, up to where it crosses other lines",
-            Tool::Fillet => "Click a corner of a shape to round or bevel it",
-            Tool::Wand => "Click an image to select similar colors · Shift adds · Alt subtracts",
-            Tool::Lasso => "Drag around part of an image · Shift adds · Alt subtracts",
-            Tool::Dimension => "Shows lengths, radii and sizes · click a value to type a new one · click a shape to dimension just that",
+            Tool::Select => tr("Click to select · drag left-to-right: shapes fully inside · right-to-left: anything touched · Shift/Ctrl adds"),
+            Tool::Pan => tr("Drag to move the view · scroll to zoom"),
+            Tool::Line => tr("Click to add points · rest on the last point to switch the next segment to an arc · Shift locks horizontal / 45° / vertical · double-click or Enter finishes · click the first point or press C to close"),
+            Tool::Relate => tr("Click nodes, lines or circles (one or two), then pick a relation above · click a relation tag to remove it"),
+            Tool::MirrorLine => tr("Click a straight edge or construction line to mirror the selection about it"),
+            Tool::Warp => tr("Choose a warp above, drag the handles to shape it, then Apply · Esc or another tool cancels"),
+            Tool::Tabs => tr("Click on an outline to add a tab · click a tab to remove it · set the tab width in the layer's settings"),
+            Tool::Rect => tr("Drag to draw · Shift = square · Ctrl = from center"),
+            Tool::Ellipse => tr("Drag to draw · Shift = circle · Ctrl = from center"),
+            Tool::Polygon => tr("Drag to draw · Ctrl = from center · set sides in Properties"),
+            Tool::Text => tr("Click where the text should go, then type in Properties"),
+            Tool::Nodes => tr("Drag points to reshape · double-click a point to remove it"),
+            Tool::Measure => tr("Drag to measure distance and angle"),
+            Tool::Pen => tr("Click for a sharp point · click-and-drag for a smooth curve · Shift snaps angles · Enter or double-click finishes · click the first point or press C to close"),
+            Tool::Arc => tr("3-point: click start, end, then a point on the arc · Center: click center, start, end · Tangent: continue from a line end"),
+            Tool::Star => tr("Drag to draw · Ctrl = from center · set points and depth in the options bar"),
+            Tool::Trim => tr("Click the piece of a line to cut away, up to where it crosses other lines"),
+            Tool::Fillet => tr("Click a corner of a shape to round or bevel it"),
+            Tool::Wand => tr("Click an image to select similar colors · Shift adds · Alt subtracts"),
+            Tool::Lasso => tr("Drag around part of an image · Shift adds · Alt subtracts"),
+            Tool::Dimension => tr("Shows lengths, radii and sizes · click a value to type a new one · click a shape to dimension just that"),
         }
     }
 }
@@ -186,13 +187,13 @@ impl RibbonTab {
     pub const ALL: [RibbonTab; 7] = [RibbonTab::Home, RibbonTab::Sketch, RibbonTab::Modify, RibbonTab::Arrange, RibbonTab::Image, RibbonTab::Laser, RibbonTab::View];
     pub fn label(self) -> &'static str {
         match self {
-            RibbonTab::Home => "Home",
-            RibbonTab::Sketch => "Sketch",
-            RibbonTab::Modify => "Modify",
-            RibbonTab::Arrange => "Arrange",
-            RibbonTab::Image => "Image",
-            RibbonTab::Laser => "Laser",
-            RibbonTab::View => "View",
+            RibbonTab::Home => tr("Home##tab"),
+            RibbonTab::Sketch => tr("Sketch"),
+            RibbonTab::Modify => tr("Modify"),
+            RibbonTab::Arrange => tr("Arrange"),
+            RibbonTab::Image => tr("Image"),
+            RibbonTab::Laser => tr("Laser"),
+            RibbonTab::View => tr("View"),
         }
     }
 }
@@ -672,7 +673,7 @@ impl App {
         if let Some(e) = self.autosave.failed.take() {
             if !self.autosave_warned {
                 self.autosave_warned = true;
-                self.error(format!("Autosave couldn't keep a copy of your project ({e}). Save your work as usual."), now);
+                self.error(tf!("Autosave couldn't keep a copy of your project ({e}). Save your work as usual.", e = e), now);
             }
         }
     }
@@ -685,7 +686,7 @@ impl App {
     /// Bring back a project found by autosave (as a new tab, unsaved, so you choose where to save it).
     pub fn recover_project(&mut self, f: &crate::autosave::Found, now: f64) {
         let Some(text) = self.autosave.recover(f) else {
-            self.error(format!("\u{201c}{}\u{201d} couldn't be recovered: its copy is damaged.", f.name), now);
+            self.error(tf!("\u{201c}{0}\u{201d} couldn't be recovered: its copy is damaged.", 0 = f.name), now);
             return;
         };
         match crate::lbrn::load_str(&text) {
@@ -704,10 +705,10 @@ impl App {
                 self.rev += 1;
                 self.zoom_to_fit_all();
                 self.autosave.forget(f);
-                let from = f.path.as_deref().map(|p| format!(" (it was {p})")).unwrap_or_default();
-                self.toast(format!("Recovered \u{201c}{}\u{201d}{from}. Save it to keep it.", f.name), now);
+                let from = f.path.as_deref().map(|p| tf!(" (it was {p})", p = p)).unwrap_or_default();
+                self.toast(tf!("Recovered \u{201c}{0}\u{201d}{from}. Save it to keep it.", 0 = f.name, from = from), now);
             }
-            Err(e) => self.error(format!("\u{201c}{}\u{201d} couldn't be recovered: {e}", f.name), now),
+            Err(e) => self.error(tf!("\u{201c}{0}\u{201d} couldn't be recovered: {e}", 0 = f.name, e = e), now),
         }
     }
 
@@ -740,7 +741,7 @@ impl App {
     }
 
     pub fn title(&self) -> String {
-        let name = self.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Untitled".into());
+        let name = self.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| tr("Untitled").into());
         format!("{}{} — BurnCraft", if self.dirty { "• " } else { "" }, name)
     }
 
@@ -833,7 +834,7 @@ impl App {
     pub fn save_materials(&mut self, now: f64) {
         self.materials_dirty = false;
         if let Err(e) = self.materials.save() {
-            self.error(format!("Could not save the materials: {e}"), now);
+            self.error(tf!("Could not save the materials: {e}", e = e), now);
         }
     }
 
@@ -855,7 +856,7 @@ impl App {
         remember_default(&mut self.settings.layer_defaults, &c);
         set_layer_defaults(&self.settings.layer_defaults);
         self.save_settings(now);
-        self.toast(format!("{} settings are now the default for this color", c.name), now);
+        self.toast(tf!("{0} settings are now the default for this color", 0 = c.name), now);
     }
 
     /// Put this layer back to its color's default (or BurnCraft's own when it has none), keeping its place in the
@@ -868,12 +869,12 @@ impl App {
         c.priority = priority;
         let name = c.name.clone();
         self.touch();
-        self.toast(format!("{name} is back to its default settings"), now);
+        self.toast(tf!("{name} is back to its default settings", name = name), now);
     }
 
     pub fn save_settings(&mut self, now: f64) {
         if let Err(e) = self.settings.save() {
-            self.error(format!("Could not save settings: {e}"), now);
+            self.error(tf!("Could not save settings: {e}", e = e), now);
         }
     }
 
@@ -977,8 +978,8 @@ impl App {
             let name = self.tab_title(i).0;
             let ok = matches!(
                 crate::platform::MessageDialog::new()
-                    .set_title("Close Tab")
-                    .set_description(&format!("\"{name}\" has unsaved changes. Close it anyway?"))
+                    .set_title(tr("Close Tab"))
+                    .set_description(&tf!("\"{name}\" has unsaved changes. Close it anyway?", name = name))
                     .set_buttons(crate::platform::MessageButtons::YesNo)
                     .show(),
                 crate::platform::MessageDialogResult::Yes
@@ -1012,7 +1013,7 @@ impl App {
             }
         };
         let title = if i == self.active_tab { self.doc.title.clone() } else { self.tabs[i].as_ref().and_then(|t| t.doc.title.clone()) };
-        let name = title.or_else(|| path.and_then(|p| p.file_stem()).map(|n| n.to_string_lossy().to_string())).unwrap_or_else(|| format!("Untitled {}", i + 1));
+        let name = title.or_else(|| path.and_then(|p| p.file_stem()).map(|n| n.to_string_lossy().to_string())).unwrap_or_else(|| tf!("Untitled {0}", 0 = i + 1));
         (name, dirty)
     }
 
@@ -1065,13 +1066,13 @@ impl App {
                 self.settings.device = crate::gcode::Device { port: keep_port, macros: keep_macros, has_z: self.settings.device.has_z, origin: if d.controller == gcode::Controller::BambuR1 { [0, 0] } else { self.settings.device.origin }, ..d };
                 self.save_settings(now);
                 self.touch();
-                let more = if devs.len() > 1 { format!(" ({} more in the file)", devs.len() - 1) } else { String::new() };
-                self.toast(format!("Laser set up: {} · {} × {} {}{more}", self.settings.device.name, fmt_num(self.settings.units.round(self.settings.device.width)), fmt_num(self.settings.units.round(self.settings.device.height)), self.settings.units.suffix()), now);
+                let more = if devs.len() > 1 { tf!(" ({0} more in the file)", 0 = devs.len() - 1) } else { String::new() };
+                self.toast(tf!("Laser set up: {0} · {1} × {2} {3}{more}", 0 = self.settings.device.name, 1 = fmt_num(self.settings.units.round(self.settings.device.width)), 2 = fmt_num(self.settings.units.round(self.settings.device.height)), 3 = self.settings.units.suffix(), more = more), now);
                 for n in notes {
                     self.warnings.push(n);
                 }
             }
-            Err(e) => self.error(format!("Could not read this device profile: {e}"), now),
+            Err(e) => self.error(tf!("Could not read this device profile: {e}", e = e), now),
         }
     }
 
@@ -1079,7 +1080,7 @@ impl App {
     pub fn open_path(&mut self, p: PathBuf, now: f64) {
         match std::fs::read(&p) {
             Ok(bytes) => self.open_bytes(&p.to_string_lossy(), bytes, Some(p.clone()), now),
-            Err(e) => self.error(format!("Could not open the file: {e}"), now),
+            Err(e) => self.error(tf!("Could not open the file: {e}", e = e), now),
         }
     }
 
@@ -1087,10 +1088,10 @@ impl App {
     pub fn pick_file(&mut self, purpose: Pick, label: &str, exts: &[&str], now: f64) {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            if let Some(p) = crate::platform::FileDialog::new().add_filter(label, exts).add_filter("All files", &["*"]).pick_file() {
+            if let Some(p) = crate::platform::FileDialog::new().add_filter(label, exts).add_filter(tr("All files"), &["*"]).pick_file() {
                 match std::fs::read(&p) {
                     Ok(bytes) => self.picked(purpose, &p.to_string_lossy(), bytes, Some(p.clone()), now),
-                    Err(e) => self.error(format!("Could not read the file: {e}"), now),
+                    Err(e) => self.error(tf!("Could not read the file: {e}", e = e), now),
                 }
             }
         }
@@ -1111,7 +1112,7 @@ impl App {
                 Ok(l) => {
                     let (added, replaced) = self.materials.merge(l);
                     self.save_materials(now);
-                    self.toast(format!("Materials imported: {added} new, {replaced} updated"), now);
+                    self.toast(tf!("Materials imported: {added} new, {replaced} updated", added = added, replaced = replaced), now);
                 }
                 Err(e) => self.error(e, now),
             },
@@ -1119,9 +1120,9 @@ impl App {
                 Ok(v) => {
                     self.settings.keymap = crate::shortcuts::Keymap::from_json(&v);
                     self.save_settings(now);
-                    self.toast("Shortcuts imported", now);
+                    self.toast(tr("Shortcuts imported"), now);
                 }
-                Err(e) => self.error(format!("That isn't a shortcuts file: {e}"), now),
+                Err(e) => self.error(tf!("That isn't a shortcuts file: {e}", e = e), now),
             },
             Pick::VarText => {
                 let text = String::from_utf8_lossy(&bytes).into_owned();
@@ -1130,7 +1131,7 @@ impl App {
                 self.dirty = true;
                 self.touch();
                 let v = &self.doc.vartext;
-                self.toast(format!("{} row(s) loaded from {short}{}", v.rows.len(), if v.headers.is_empty() { String::new() } else { format!(" · columns: {}", v.headers.join(", ")) }), now);
+                self.toast(tf!("{0} row(s) loaded from {short}{1}", 0 = v.rows.len(), short = short, 1 = if v.headers.is_empty() { String::new() } else { tf!(" · columns: {0}", 0 = v.headers.join(", ")) }), now);
             }
             Pick::CameraPhoto => match crate::camera::decode(&bytes, 1) {
                 Ok(f) => {
@@ -1143,7 +1144,7 @@ impl App {
                     self.camera_error = None;
                     self.settings.camera.source.clear();
                 }
-                Err(e) => self.error(format!("Could not use that photo: {e}"), now),
+                Err(e) => self.error(tf!("Could not use that photo: {e}", e = e), now),
             },
         }
     }
@@ -1194,7 +1195,7 @@ impl App {
     /// Put the selected text along the other selected shape's first line (copied into the text, so the text
     /// stays editable and the curve can be deleted), or around a circle.
     pub fn text_on_path(&mut self, circle: bool) -> Result<(), String> {
-        let ti = self.sel.iter().copied().find(|i| self.doc.shapes.get(*i).is_some_and(|s| matches!(s.kind, ShapeKind::Text { .. }))).ok_or("Select a text first.")?;
+        let ti = self.sel.iter().copied().find(|i| self.doc.shapes.get(*i).is_some_and(|s| matches!(s.kind, ShapeKind::Text { .. }))).ok_or(tr("Select a text first."))?;
         let tx = self.doc.shapes[ti].xform;
         // the text's own width (before its scaling), since the circle is in the text's own coordinates
         let width = self.doc.shapes[ti].bbox().width() / p2(tx.a, tx.b).len().max(1e-9);
@@ -1203,13 +1204,13 @@ impl App {
             // big enough that the text goes about a third of the way round
             tp.radius = (width / (std::f64::consts::TAU / 3.0)).max(5.0);
         } else {
-            let pi = self.sel.iter().copied().find(|i| *i != ti).ok_or("Select the text and a line or curve to put it on.")?;
+            let pi = self.sel.iter().copied().find(|i| *i != ti).ok_or(tr("Select the text and a line or curve to put it on."))?;
             let line = self.doc.shapes[pi].world_outline(0.02).into_iter().max_by(|a, b| {
                 let len = |l: &Vec<P2>| l.windows(2).map(|w| w[0].dist(w[1])).sum::<f64>();
                 len(a).total_cmp(&len(b))
             });
-            let inv = tx.inverse().ok_or("This text is squashed flat.")?;
-            let line = line.filter(|l| l.len() >= 2).ok_or("That shape has no line to follow.")?;
+            let inv = tx.inverse().ok_or(tr("This text is squashed flat."))?;
+            let line = line.filter(|l| l.len() >= 2).ok_or(tr("That shape has no line to follow."))?;
             tp.curve = line.into_iter().map(|p| inv.apply(p)).collect();
         }
         self.checkpoint();
@@ -1226,23 +1227,23 @@ impl App {
     /// The pixels left out become see-through (they never burn); the shapes stay. Returns how many changed.
     pub fn mask_picture(&mut self, keep_inside: bool) -> Result<usize, String> {
         let pics: Vec<usize> = self.sel.iter().copied().filter(|i| self.doc.shapes.get(*i).is_some_and(|s| s.is_bitmap())).collect();
-        let [pi] = pics[..] else { return Err("Select one picture and the closed shape to mask it with.".into()) };
+        let [pi] = pics[..] else { return Err(tr("Select one picture and the closed shape to mask it with.").into()) };
         let masks: Vec<Vec<P2>> = self.sel.iter().filter(|i| **i != pi).flat_map(|i| self.doc.shapes[*i].world_outline(0.02)).filter(|l| is_closed(l)).collect();
         if masks.is_empty() {
-            return Err("Select a closed shape too (a rectangle, ellipse, closed path or text) to mask the picture with.".into());
+            return Err(tr("Select a closed shape too (a rectangle, ellipse, closed path or text) to mask the picture with.").into());
         }
         let s = &self.doc.shapes[pi];
         let ShapeKind::Bitmap { w, h, data, .. } = &s.kind else { unreachable!() };
-        let inv = s.xform.inverse().ok_or("This picture can't be masked (it's squashed flat).")?;
+        let inv = s.xform.inverse().ok_or(tr("This picture can't be masked (it's squashed flat)."))?;
         let (pw, ph) = (data.width as f64, data.height as f64);
         // bed → the picture's own pixels (y down)
         let rings: Vec<Vec<P2>> = masks.iter().map(|r| r.iter().map(|p| inv.apply(*p)).map(|l| p2((l.x + w / 2.0) / w * pw, (h / 2.0 - l.y) / h * ph)).collect()).collect();
         let mut rgba = (*data.rgba).clone();
         let n = crate::imaging::mask_pixels(&mut rgba, data.width as usize, data.height as usize, &rings, keep_inside);
         if n == 0 {
-            return Err(if keep_inside { "Nothing changed: the picture is all inside the shape, or the parts outside it are already masked." } else { "Nothing changed: the shape doesn't cover the picture, or that part is already masked." }.into());
+            return Err(if keep_inside { tr("Nothing changed: the picture is all inside the shape, or the parts outside it are already masked.") } else { tr("Nothing changed: the shape doesn't cover the picture, or that part is already masked.") }.into());
         }
-        let png = crate::platform::png_bytes(data.width, data.height, rgba.clone()).ok_or("The masked picture couldn't be stored.")?;
+        let png = crate::platform::png_bytes(data.width, data.height, rgba.clone()).ok_or(tr("The masked picture couldn't be stored."))?;
         let new = BitmapData { width: data.width, height: data.height, rgba: std::sync::Arc::new(rgba), encoded: std::sync::Arc::new(png), source_file: data.source_file.clone() };
         self.checkpoint();
         if let ShapeKind::Bitmap { data, .. } = &mut self.doc.shapes[pi].kind {
@@ -1273,7 +1274,7 @@ impl App {
         };
         // after "Set origin here" on an unhomed laser BurnCraft doesn't know how the laser's coordinates sit on the
         // bed, so it can't put a job on a point of the bed (or the head's position) safely
-        let unknown_origin = "The origin was moved (Set origin here) before the laser was homed, so BurnCraft can't tell where this start point is. Press Clear origin (or home and set it again), or use Absolute coordinates.";
+        let unknown_origin = tr("The origin was moved (Set origin here) before the laser was homed, so BurnCraft can't tell where this start point is. Press Clear origin (or home and set it again), or use Absolute coordinates.");
         match js.from {
             gcode::StartFrom::Absolute => {
                 // the shapes left out are the ones off the real bed, after a moved origin too
@@ -1299,14 +1300,14 @@ impl App {
             }
             gcode::StartFrom::CurrentPosition => {
                 if !self.laser.connected {
-                    return Err("Start from: Current position needs to know where the head is. Connect to the laser first.".into());
+                    return Err(tr("Start from: Current position needs to know where the head is. Connect to the laser first.").into());
                 }
                 if origin.is_none() {
                     return Err(unknown_origin.into());
                 }
                 // the position is only right once the head has stopped
                 if !self.laser.state.starts_with("Idle") {
-                    return Err(format!("Start from: Current position needs the head to be still, and the laser says \u{201c}{}\u{201d}. Wait until it's Idle, then try again.", self.laser.state));
+                    return Err(tf!("Start from: Current position needs the head to be still, and the laser says \u{201c}{0}\u{201d}. Wait until it's Idle, then try again.", 0 = self.laser.state));
                 }
                 let pos = self.laser.pos;
                 let t = if self.laser.machine_pos { p2(pos.0 - o.0, pos.1 - o.1) } else { p2(pos.0, pos.1) };
@@ -1335,10 +1336,10 @@ impl App {
         let d = &self.settings.device;
         let check_y = !(self.rotary_on() && d.rotary.axis == crate::rotary::RotaryAxis::Y);
         if !b.is_empty() && (b.width() > d.width + 0.001 || (check_y && b.height() > d.height + 0.001)) {
-            self.error("This job is bigger than the work area, so it wasn't sent.", now);
+            self.error(tr("This job is bigger than the work area, so it wasn't sent."), now);
             return false;
         }
-        self.toast("The laser wasn't homed, so BurnCraft can't check that this stays on the bed (only that it's no bigger than the bed). Frame it first.", now);
+        self.toast(tr("The laser wasn't homed, so BurnCraft can't check that this stays on the bed (only that it's no bigger than the bed). Frame it first."), now);
         let lines = gcode::to_laser_lines(&lines, &self.live_axes());
         self.laser.send(Cmd::Send(lines));
         true
@@ -1351,7 +1352,7 @@ impl App {
         match a {
             Action::LaserStop | Action::LaserPause => {
                 if !has_ip {
-                    self.error("Enter the Ruida controller's IP address first (Laser panel).", now);
+                    self.error(tr("Enter the Ruida controller's IP address first (Laser panel)."), now);
                     return;
                 }
                 self.ruida_ask(if a == Action::LaserStop { Ask::Stop } else { Ask::Pause });
@@ -1360,31 +1361,31 @@ impl App {
             _ => {}
         }
         if self.net_job.as_ref().is_some_and(|r| !r.over()) {
-            self.error("Still talking to the Ruida controller. Wait for it to finish, or press Stop.", now);
+            self.error(tr("Still talking to the Ruida controller. Wait for it to finish, or press Stop."), now);
             return;
         }
         if a == Action::LaserHome {
             if has_ip {
                 self.net_job = Some(ruida::home(&self.settings.device));
             } else {
-                self.error("Enter the Ruida controller's IP address first (Laser panel).", now);
+                self.error(tr("Enter the Ruida controller's IP address first (Laser panel)."), now);
             }
             return;
         }
         let job = self.machine_job();
         if ruida::is_empty(&job) {
             self.job = Some(job);
-            self.error("Nothing to burn: no layer with Burn switched on has shapes inside the bed.", now);
+            self.error(tr("Nothing to burn: no layer with Burn switched on has shapes inside the bed."), now);
             return;
         }
         if !has_ip {
             self.job = Some(job);
             self.preview_on = true;
-            self.error("Enter the Ruida controller's IP address in Settings → Laser, or use Save G-code to make an .rd file.", now);
+            self.error(tr("Enter the Ruida controller's IP address in Settings → Laser, or use Save G-code to make an .rd file."), now);
             return;
         }
         if job.skipped_outside > 0 {
-            self.error(format!("{} shape(s) outside the bed are left out of this job.", job.skipped_outside), now);
+            self.error(tf!("{0} shape(s) outside the bed are left out of this job.", 0 = job.skipped_outside), now);
         }
         if a == Action::LaserFrame {
             self.net_job = Some(ruida::frame(&job, &self.settings.device));
@@ -1392,7 +1393,7 @@ impl App {
             return;
         }
         self.net_job = Some(ruida::send(&job, &self.settings.device));
-        self.toast(format!("Sending the job to {} …", self.settings.device.ip), now);
+        self.toast(tf!("Sending the job to {0} …", 0 = self.settings.device.ip), now);
         self.job = Some(job);
         self.advance_variable_text(now);
     }
@@ -1419,7 +1420,7 @@ impl App {
         // after "Set origin here" the job's 0,0 isn't the bed's: check against the real bed
         let origin = self.laser.origin;
         if origin.is_none() {
-            self.error("The origin was moved (Set origin here) before the laser was homed, so BurnCraft can't check that this stays on the bed. Make sure the job fits from where the head is, or press Clear origin.", now);
+            self.error(tr("The origin was moved (Set origin here) before the laser was homed, so BurnCraft can't check that this stays on the bed. Make sure the job fits from where the head is, or press Clear origin."), now);
         }
         let o = origin.unwrap_or((0.0, 0.0));
         let pos = (self.laser.homed && origin.is_some()).then(|| if self.laser.machine_pos { self.laser.pos } else { (self.laser.pos.0 + o.0, self.laser.pos.1 + o.1) });
@@ -1467,10 +1468,10 @@ impl App {
             let o = self.laser.origin.unwrap_or((0.0, 0.0));
             let here = if self.laser.machine_pos { self.laser.pos } else { (self.laser.pos.0 + o.0, self.laser.pos.1 + o.1) };
             self.laser.origin = Some(here);
-            self.toast("Origin set here: jobs start from this point, and BurnCraft still keeps them on the bed.", now);
+            self.toast(tr("Origin set here: jobs start from this point, and BurnCraft still keeps them on the bed."), now);
         } else {
             self.laser.origin = None;
-            self.error("Origin set, but the laser hasn't been homed, so BurnCraft can't tell where this is on the bed and can't fully check that jobs stay on it. Home first if your laser has home switches.", now);
+            self.error(tr("Origin set, but the laser hasn't been homed, so BurnCraft can't tell where this is on the bed and can't fully check that jobs stay on it. Home first if your laser has home switches."), now);
         }
     }
 
@@ -1479,7 +1480,7 @@ impl App {
         if self.settings.device.controller.is_marlin() {
             // Marlin has no G92.1 as a rule: tell it where the head really is instead
             let Some(o) = self.laser.origin.filter(|_| self.laser.homed) else {
-                self.error("BurnCraft doesn't know where the head is on the bed. Press Home: that clears the origin too.", now);
+                self.error(tr("BurnCraft doesn't know where the head is on the bed. Press Home: that clears the origin too."), now);
                 return;
             };
             let bed = if self.laser.machine_pos { self.laser.pos } else { (self.laser.pos.0 + o.0, self.laser.pos.1 + o.1) };
@@ -1511,10 +1512,10 @@ impl App {
     /// per connection (many diode lasers have no home switches, so it's a warning, not a stop).
     fn warn_if_not_homed(&mut self, now: f64) {
         if self.laser.state.starts_with("Alarm") {
-            self.error("The laser reports an alarm (often: not homed yet). Press Home, or unlock it ($X) in the console, before framing or burning.", now);
+            self.error(tr("The laser reports an alarm (often: not homed yet). Press Home, or unlock it ($X) in the console, before framing or burning."), now);
         } else if !self.laser.homed && !self.laser.home_warned {
             self.laser.home_warned = true;
-            self.toast("The laser hasn't been homed since connecting, so its position may be wrong. Press Home first if it has home switches.", now);
+            self.toast(tr("The laser hasn't been homed since connecting, so its position may be wrong. Press Home first if it has home switches."), now);
         }
     }
 
@@ -1530,8 +1531,8 @@ impl App {
         self.touch();
         self.job = job;
         let v = &self.doc.vartext;
-        let row = if v.rows.is_empty() { String::new() } else { format!("row {} of {}, ", v.row + 1, v.rows.len()) };
-        self.toast(format!("Variable text: next is {row}serial {}", v.serial_text()), now);
+        let row = if v.rows.is_empty() { String::new() } else { tf!("row {0} of {1}, ", 0 = v.row + 1, 1 = v.rows.len()) };
+        self.toast(tf!("Variable text: next is {row}serial {0}", row = row, 0 = v.serial_text()), now);
     }
 
     /// Open a project (or hand pictures, device profiles and EZCad files to import).
@@ -1573,9 +1574,9 @@ impl App {
                 self.warnings = l.warnings;
                 self.zoom_to_fit_all();
                 let w = self.warnings.len();
-                self.toast(format!("Opened project with {n} shape{}{}", if n == 1 { "" } else { "s" }, if w > 0 { format!(" ({w} note(s) in the Layers panel)") } else { String::new() }), now);
+                self.toast(tf!("Opened project with {n} shape(s){1}", n = n, 1 = if w > 0 { tf!(" ({w} note(s) in the Layers panel)", w = w) } else { String::new() }), now);
             }
-            Err(e) => self.error(format!("Could not open this project: {e}"), now),
+            Err(e) => self.error(tf!("Could not open this project: {e}", e = e), now),
         }
     }
 
@@ -1583,7 +1584,7 @@ impl App {
     pub fn import_bytes(&mut self, name: &str, bytes: Vec<u8>, now: f64) {
         let ext = std::path::Path::new(name).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
         if ext == "svg" {
-            self.add_svg(&bytes, None, "Imported", now);
+            self.add_svg(&bytes, None, tr("Imported"), now);
             return;
         }
         if ext == "dxf" {
@@ -1605,7 +1606,7 @@ impl App {
             return;
         }
         if ext == "dwg" {
-            self.error("DWG drawings can't be opened. In your CAD program, save the drawing as DXF (File → Save As → DXF), then import that.", now);
+            self.error(tr("DWG drawings can't be opened. In your CAD program, save the drawing as DXF (File → Save As → DXF), then import that."), now);
             return;
         }
         if ext == "ezd" {
@@ -1643,9 +1644,9 @@ impl App {
                     self.sel = (start..self.doc.shapes.len()).collect();
                     self.warnings.extend(imp.notes);
                     self.touch();
-                    self.toast(format!("Imported {n} shape(s) from EZCad2, with its pens as layers"), now);
+                    self.toast(tf!("Imported {n} shape(s) from EZCad2, with its pens as layers", n = n), now);
                 }
-                Err(e) => self.error(format!("Could not import this EZCad2 file: {e}"), now),
+                Err(e) => self.error(tf!("Could not import this EZCad2 file: {e}", e = e), now),
             }
             return;
         }
@@ -1665,7 +1666,7 @@ impl App {
                     self.doc.sync_cuts();
                     self.sel = (start..self.doc.shapes.len()).collect();
                 }
-                Err(e) => self.error(format!("Could not import: {e}"), now),
+                Err(e) => self.error(tf!("Could not import: {e}", e = e), now),
             }
             return;
         }
@@ -1694,9 +1695,9 @@ impl App {
                     self.doc.sync_cuts();
                     self.sel = vec![self.doc.shapes.len() - 1];
                     self.side_tab = SideTab::Properties;
-                    self.toast("Image added. Use Image → Trace Image to turn it into outlines.", now);
+                    self.toast(tr("Image added. Use Image → Trace Image to turn it into outlines."), now);
                 }
-                None => self.error("That file isn't an image BurnCraft can read (PNG, JPG, BMP, GIF, WebP, TIFF).", now),
+                None => self.error(tr("That file isn't an image BurnCraft can read (PNG, JPG, BMP, GIF, WebP, TIFF)."), now),
             }
         }
     }
@@ -1736,11 +1737,11 @@ impl App {
     fn after_lbrn_save(&mut self, now: f64) {
         let n = crate::burn::newer_fields(&self.doc);
         if n > 0 {
-            self.error(format!("{n} detail(s) from a newer BurnCraft can't go in a .lbrn2 file and weren't saved there. Save As BurnCraft project (.burn) to keep them."), now);
+            self.error(tf!("{n} detail(s) from a newer BurnCraft can't go in a .lbrn2 file and weren't saved there. Save As BurnCraft project (.burn) to keep them.", n = n), now);
         } else if !self.settings.burn_hint_shown {
             self.settings.burn_hint_shown = true;
             self.save_settings(now);
-            self.toast("Saved as a LightBurn project. Tip: Save As BurnCraft project (.burn) keeps everything, with pictures as real files.", now);
+            self.toast(tr("Saved as a LightBurn project. Tip: Save As BurnCraft project (.burn) keeps everything, with pictures as real files."), now);
         }
     }
 
@@ -1758,7 +1759,7 @@ impl App {
         let bytes = match self.project_bytes(burn) {
             Ok(b) => b,
             Err(e) => {
-                self.error(format!("Could not save: {e}"), now);
+                self.error(tf!("Could not save: {e}", e = e), now);
                 return;
             }
         };
@@ -1769,12 +1770,12 @@ impl App {
                 self.path = Some(p);
                 self.dirty = false;
                 self.doc.from_lbrn = !burn;
-                self.toast("Saved", now);
+                self.toast(tr("Saved"), now);
                 if !burn {
                     self.after_lbrn_save(now);
                 }
             }
-            Err(e) => self.error(format!("Could not save: {e}"), now),
+            Err(e) => self.error(tf!("Could not save: {e}", e = e), now),
         }
     }
 
@@ -1784,7 +1785,7 @@ impl App {
         let stem = self.doc.title.clone().or_else(|| self.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string())).unwrap_or_else(|| "project".into());
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let (burn_f, lbrn_f) = (("BurnCraft project (keeps everything)", ["burn"]), ("LightBurn project", ["lbrn2"]));
+            let (burn_f, lbrn_f) = ((tr("BurnCraft project (keeps everything)"), ["burn"]), (tr("LightBurn project"), ["lbrn2"]));
             let (first, second) = if lbrn_first { (lbrn_f, burn_f) } else { (burn_f, lbrn_f) };
             let name = format!("{stem}.{}", first.1[0]);
             let Some(p) = crate::platform::FileDialog::new().add_filter(first.0, &first.1).add_filter(second.0, &second.1).set_file_name(&name).save_file() else { return };
@@ -1801,15 +1802,15 @@ impl App {
                     match crate::platform::download(&name, &bytes, mime) {
                         Ok(_) => {
                             self.dirty = false;
-                            self.toast(format!("Downloaded {name}"), now);
+                            self.toast(tf!("Downloaded {name}", name = name), now);
                             if !burn {
                                 self.after_lbrn_save(now);
                             }
                         }
-                        Err(e) => self.error(format!("Could not save: {e}"), now),
+                        Err(e) => self.error(tf!("Could not save: {e}", e = e), now),
                     }
                 }
-                Err(e) => self.error(format!("Could not save: {e}"), now),
+                Err(e) => self.error(tf!("Could not save: {e}", e = e), now),
             }
         }
     }
@@ -1851,8 +1852,8 @@ impl App {
                 }
                 self.new_doc();
             }
-            Action::Open => self.pick_file(Pick::Open, "Projects (.burn, .lbrn2), drawings, device profiles, EZCad2", &["burn", "lbrn2", "lbrn", "svg", "dxf", "pdf", "lbdev", "lbvendor", "lbzip", "ezd"], now),
-            Action::Import => self.pick_file(Pick::Import, "SVG, DXF, PDF, images, projects, EZCad2", &["svg", "dxf", "pdf", "png", "jpg", "jpeg", "bmp", "gif", "webp", "tif", "tiff", "burn", "lbrn2", "lbrn", "ezd"], now),
+            Action::Open => self.pick_file(Pick::Open, tr("Projects (.burn, .lbrn2), drawings, device profiles, EZCad2"), &["burn", "lbrn2", "lbrn", "svg", "dxf", "pdf", "lbdev", "lbvendor", "lbzip", "ezd"], now),
+            Action::Import => self.pick_file(Pick::Import, tr("SVG, DXF, PDF, images, projects, EZCad2"), &["svg", "dxf", "pdf", "png", "jpg", "jpeg", "bmp", "gif", "webp", "tif", "tiff", "burn", "lbrn2", "lbrn", "ezd"], now),
             // a .burn or .lbrn2 file it came from is saved again in its format; otherwise Save As asks
             Action::Save => match self.path.clone() {
                 Some(p) if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("burn") || e.eq_ignore_ascii_case("lbrn2")) => self.save_to(p, now),
@@ -1864,17 +1865,17 @@ impl App {
                 match crate::r1::file(&job, &self.settings.device) {
                     Ok(g) => {
                         let name = self.gcode_file_name(job.seconds);
-                        match self.save_file("G-code for Bambu Suite", &["gcode"], &name, g.as_bytes()) {
+                        match self.save_file(tr("G-code for Bambu Suite"), &["gcode"], &name, g.as_bytes()) {
                             Ok(_) => {
                                 let f = self.settings.device.r1.focus;
-                                let what = if f.measured { format!("a measured distance of {} mm", fmt_num(f.distance)) } else { format!("{} mm material on the slats", fmt_num(f.thickness)) };
-                                self.toast(format!("Saved for {what}. In Bambu Suite: File → Import → Send Print File."), now);
+                                let what = if f.measured { tf!("a measured distance of {0} mm", 0 = fmt_num(f.distance)) } else { tf!("{0} mm material on the slats", 0 = fmt_num(f.thickness)) };
+                                self.toast(tf!("Saved for {what}. In Bambu Suite: File → Import → Send Print File.", what = what), now);
                             }
-                            Err(Some(e)) => self.error(format!("Could not save G-code: {e}"), now),
+                            Err(Some(e)) => self.error(tf!("Could not save G-code: {e}", e = e), now),
                             Err(None) => {}
                         }
                         if job.skipped_outside > 0 {
-                            self.error(format!("{} shape(s) outside the bed were left out of the G-code.", job.skipped_outside), now);
+                            self.error(tf!("{0} shape(s) outside the bed were left out of the G-code.", 0 = job.skipped_outside), now);
                         }
                     }
                     Err(e) => self.error(e, now),
@@ -1890,7 +1891,7 @@ impl App {
                 };
                 if self.settings.device.controller == gcode::Controller::Ruida && crate::ruida::is_empty(&job) {
                     self.job = Some(job);
-                    self.error("Nothing to burn: no layer with Burn switched on has shapes inside the bed.", now);
+                    self.error(tr("Nothing to burn: no layer with Burn switched on has shapes inside the bed."), now);
                     return;
                 }
                 let name = self.gcode_file_name(job.seconds);
@@ -1898,19 +1899,19 @@ impl App {
                 let k40 = self.settings.device.controller == gcode::Controller::K40Nano;
                 // Ruida: the scrambled .rd job file, for a USB stick or RDWorks; K40: an .egv file
                 let (label, exts, name, bytes): (&str, &[&str], String, Vec<u8>) = if k40 {
-                    ("K40 job (EGV)", &["egv"], name.replace(".gcode", ".egv"), crate::k40::egv_file(&crate::k40::job_egv(&job, &self.settings.device)))
+                    (tr("K40 job (EGV)"), &["egv"], name.replace(".gcode", ".egv"), crate::k40::egv_file(&crate::k40::job_egv(&job, &self.settings.device)))
                 } else if ruida {
-                    ("Ruida job", &["rd"], name.replace(".gcode", ".rd"), crate::ruida::rd_file(&job, &self.settings.device))
+                    (tr("Ruida job"), &["rd"], name.replace(".gcode", ".rd"), crate::ruida::rd_file(&job, &self.settings.device))
                 } else {
                     ("G-code", &["gcode", "gc", "nc"], name, gcode::to_laser_gcode(&job.gcode, &self.gcode_axes()).into_bytes())
                 };
                 match self.save_file(label, exts, &name, &bytes) {
-                    Ok(_) => self.toast(format!("G-code saved — about {}", fmt_time(job.seconds)), now),
-                    Err(Some(e)) => self.error(format!("Could not save G-code: {e}"), now),
+                    Ok(_) => self.toast(tf!("G-code saved — about {0}", 0 = fmt_time(job.seconds)), now),
+                    Err(Some(e)) => self.error(tf!("Could not save G-code: {e}", e = e), now),
                     Err(None) => {}
                 }
                 if self.job.as_ref().map(|j| j.skipped_outside).unwrap_or(0) == 0 && job.skipped_outside > 0 {
-                    self.error(format!("{} shape(s) outside the bed were left out of the G-code.", job.skipped_outside), now);
+                    self.error(tf!("{0} shape(s) outside the bed were left out of the G-code.", 0 = job.skipped_outside), now);
                 }
                 self.job = Some(job);
             }
@@ -1933,7 +1934,7 @@ impl App {
                 self.clipboard = sel.iter().map(|i| self.doc.shapes[*i].clone()).collect();
                 // as SVG, so other programs can paste it too (BurnCraft knows its own and pastes the exact shapes)
                 crate::platform::clipboard_set_text(&self.clipboard_svg());
-                self.toast(format!("Copied {}", sel.len()), now);
+                self.toast(tf!("Copied {0}", 0 = sel.len()), now);
             }
             Action::Cut => {
                 self.clipboard = sel.iter().map(|i| self.doc.shapes[*i].clone()).collect();
@@ -1966,7 +1967,7 @@ impl App {
                 } else if !self.clipboard.is_empty() {
                     self.paste_shapes(a);
                 } else {
-                    self.toast("Nothing to paste: copy shapes, a picture, SVG or text in another app.", now);
+                    self.toast(tr("Nothing to paste: copy shapes, a picture, SVG or text in another app."), now);
                 }
             }
             Action::CopyPicture => self.copy_picture(now),
@@ -2122,11 +2123,11 @@ impl App {
                 }
             }
             Action::TextOnPath | Action::TextOnCircle => match self.text_on_path(a == Action::TextOnCircle) {
-                Ok(()) => self.toast("The text follows the curve. Change the text, its shift, side and direction in Properties.", now),
+                Ok(()) => self.toast(tr("The text follows the curve. Change the text, its shift, side and direction in Properties."), now),
                 Err(e) => self.error(e, now),
             },
             Action::ImageMask | Action::ImageMaskOut => match self.mask_picture(a == Action::ImageMask) {
-                Ok(n) => self.toast(format!("Masked: {n} pixel(s) of the picture won't burn now."), now),
+                Ok(n) => self.toast(tf!("Masked: {n} pixel(s) of the picture won't burn now.", n = n), now),
                 Err(e) => self.error(e, now),
             },
             Action::ImageInvert | Action::ImageReset => {
@@ -2149,7 +2150,7 @@ impl App {
                 } else if self.settings.device.port.is_empty() && !cfg!(target_arch = "wasm32") {
                     // in the browser there are no port names to choose from: the driver has the port already
                     self.ports = Laser::ports();
-                    self.toast("Choose the laser's port in the Laser panel, then press Connect.", now);
+                    self.toast(tr("Choose the laser's port in the Laser panel, then press Connect."), now);
                 } else {
                     self.laser.send(Cmd::Connect { port: self.settings.device.port.clone(), baud: self.settings.device.baud, marlin: self.settings.device.controller.is_marlin() });
                 }
@@ -2172,7 +2173,7 @@ impl App {
             }
             Action::LaserFrame if !self.settings.device.controller.is_usb_laser() => {
                 if !self.laser.connected {
-                    self.toast("Connect to a laser first (Laser panel).", now);
+                    self.toast(tr("Connect to a laser first (Laser panel)."), now);
                     return;
                 }
                 // frame exactly what Start would burn (shapes off the bed, hidden layers and construction lines
@@ -2187,7 +2188,7 @@ impl App {
                 let job = self.machine_job_at(&place);
                 let Some(mut lines) = gcode::frame_gcode(&job, self.settings.device.rapid_speed) else {
                     self.job = Some(job);
-                    self.error("Nothing to frame: no layer with Burn switched on has shapes inside the bed.", now);
+                    self.error(tr("Nothing to frame: no layer with Burn switched on has shapes inside the bed."), now);
                     return;
                 };
                 if self.rotary_on() && self.settings.device.rotary.axis == crate::rotary::RotaryAxis::A {
@@ -2199,8 +2200,8 @@ impl App {
             }
             #[cfg(not(usb_lasers))]
             Action::LaserStart | Action::LaserFrame | Action::LaserHome | Action::LaserStop if matches!(self.settings.device.controller, gcode::Controller::EzCad2 | gcode::Controller::K40Nano) => {
-                let why = if cfg!(target_arch = "wasm32") { "in the browser" } else { "on this system yet" };
-                self.error(format!("USB lasers (K40, galvo) aren't supported {why}. Save G-code still makes a job file for the K40 (.egv)."), now);
+                let why = if cfg!(target_arch = "wasm32") { tr("in the browser") } else { tr("on this system yet") };
+                self.error(tf!("USB lasers (K40, galvo) aren't supported {why}. Save G-code still makes a job file for the K40 (.egv).", why = why), now);
             }
             #[cfg(usb_lasers)]
             Action::LaserStart | Action::LaserFrame | Action::LaserStop if self.settings.device.controller == gcode::Controller::EzCad2 => {
@@ -2218,13 +2219,13 @@ impl App {
                     if let Some(r) = &self.usb_job {
                         r.stop.store(true, std::sync::atomic::Ordering::Relaxed);
                     }
-                    self.toast("Stopping what the galvo is doing first; press again in a moment.", now);
+                    self.toast(tr("Stopping what the galvo is doing first; press again in a moment."), now);
                     return;
                 }
                 let job = gcode::build_job(&self.doc, &self.settings.device, None);
                 if job.moves.iter().all(|m| m.power <= 0.0) {
                     self.job = Some(job);
-                    self.error("Nothing to mark: no layer with Burn switched on has shapes inside the lens field.", now);
+                    self.error(tr("Nothing to mark: no layer with Burn switched on has shapes inside the lens field."), now);
                     return;
                 }
                 let s = self.settings.device.galvo.clone();
@@ -2237,8 +2238,8 @@ impl App {
                     // about 20 seconds of tracing, or until Stop
                     let perim = 2.0 * (b.width() + b.height());
                     let loops = ((20.0 * s.light_speed / perim.max(1.0)) as usize).clamp(3, 2000);
-                    self.usb_job = Some(galvo::usb::run(galvo::frame_list(b, &s, loops), s, true, "Framing done".into()));
-                    self.toast("Tracing the job outline with the red pointer (Stop ends it)", now);
+                    self.usb_job = Some(galvo::usb::run(galvo::frame_list(b, &s, loops), s, true, tr("Framing done").into()));
+                    self.toast(tr("Tracing the job outline with the red pointer (Stop ends it)"), now);
                     self.job = Some(job);
                     return;
                 }
@@ -2249,10 +2250,10 @@ impl App {
                 }
                 let (entries, outside) = galvo::job_list(&job, &self.doc, &self.settings.device);
                 if outside > 0 || job.skipped_outside > 0 {
-                    self.error(format!("{} piece(s) outside the lens field are left out.", outside + job.skipped_outside), now);
+                    self.error(tf!("{0} piece(s) outside the lens field are left out.", 0 = outside + job.skipped_outside), now);
                 }
-                self.usb_job = Some(galvo::usb::run(entries, s, false, "Galvo job finished".into()));
-                self.toast(format!("Marking — about {}", fmt_time(job.seconds)), now);
+                self.usb_job = Some(galvo::usb::run(entries, s, false, tr("Galvo job finished").into()));
+                self.toast(tf!("Marking — about {0}", 0 = fmt_time(job.seconds)), now);
                 self.job_started = Some(now);
                 self.job_estimate = job.seconds;
                 self.job_finished_after = None;
@@ -2270,7 +2271,7 @@ impl App {
                     return;
                 }
                 if self.usb_job.as_ref().map(|r| r.result.lock().map(|g| g.is_none()).unwrap_or(false)).unwrap_or(false) {
-                    self.error("The K40 is still busy with the last job. Press Stop to cancel it.", now);
+                    self.error(tr("The K40 is still busy with the last job. Press Stop to cancel it."), now);
                     return;
                 }
                 if a == Action::LaserHome {
@@ -2280,7 +2281,7 @@ impl App {
                 let job = self.machine_job();
                 if job.moves.iter().all(|m| m.power <= 0.0) {
                     self.job = Some(job);
-                    self.error("Nothing to burn: no layer with Burn switched on has shapes inside the bed.", now);
+                    self.error(tr("Nothing to burn: no layer with Burn switched on has shapes inside the bed."), now);
                     return;
                 }
                 if a == Action::LaserFrame {
@@ -2290,16 +2291,16 @@ impl App {
                         b.add(m.to);
                     }
                     let data = k40::frame_egv(b, &self.settings.device);
-                    self.usb_job = Some(k40::usb::run(data, "Framing done".into(), true));
+                    self.usb_job = Some(k40::usb::run(data, tr("Framing done").into(), true));
                     self.job = Some(job);
                     return;
                 }
                 if job.skipped_outside > 0 {
-                    self.error(format!("{} shape(s) outside the bed are left out of this job.", job.skipped_outside), now);
+                    self.error(tf!("{0} shape(s) outside the bed are left out of this job.", 0 = job.skipped_outside), now);
                 }
                 let data = k40::job_egv(&job, &self.settings.device);
-                self.usb_job = Some(k40::usb::run(data, "K40 job finished".into(), true));
-                self.toast(format!("Sending the job to the K40 — about {}. Set the power with the knob on the laser.", fmt_time(job.seconds)), now);
+                self.usb_job = Some(k40::usb::run(data, tr("K40 job finished").into(), true));
+                self.toast(tf!("Sending the job to the K40 — about {0}. Set the power with the knob on the laser.", 0 = fmt_time(job.seconds)), now);
                 self.job_started = Some(now);
                 self.job_estimate = job.seconds;
                 self.job_finished_after = None;
@@ -2328,18 +2329,18 @@ impl App {
                     self.job = Some(job);
                     self.preview_on = true;
                     self.side_tab = SideTab::Laser;
-                    self.toast("No laser connected — showing the preview instead. Connect in the Laser panel, or Save G-code.", now);
+                    self.toast(tr("No laser connected — showing the preview instead. Connect in the Laser panel, or Save G-code."), now);
                     return;
                 }
                 if job.skipped_outside > 0 {
-                    self.error(format!("{} shape(s) outside the bed are left out of this job.", job.skipped_outside), now);
+                    self.error(tf!("{0} shape(s) outside the bed are left out of this job.", 0 = job.skipped_outside), now);
                 }
                 self.warn_if_not_homed(now);
                 if !self.send_placed(job.gcode.lines().map(|l| l.to_string()).collect(), &job, &place, now) {
                     self.job = Some(job);
                     return;
                 }
-                self.toast(format!("Job started — about {}", fmt_time(job.seconds)), now);
+                self.toast(tf!("Job started — about {0}", 0 = fmt_time(job.seconds)), now);
                 self.job_started = Some(now);
                 self.job_estimate = job.seconds;
                 self.job_finished_after = None;
@@ -2372,7 +2373,7 @@ impl App {
             Action::ToolTabs => self.set_tool(Tool::Tabs),
             Action::ToolWarp => {
                 if self.sel.is_empty() {
-                    self.error("Select the shapes to warp first.", now);
+                    self.error(tr("Select the shapes to warp first."), now);
                 } else {
                     // a warped text starts from its own warp, to change it
                     self.warp = crate::warp::current(&self.doc, &self.sel).unwrap_or(crate::warp::Warp { kind: self.warp.kind, ..Default::default() });
@@ -2388,11 +2389,11 @@ impl App {
                 self.checkpoint();
                 let joined = crate::join::join(&mut self.doc, &sel, crate::join::AUTO_JOIN_TOL);
                 if joined.is_empty() {
-                    self.toast("Nothing to join: no open ends within 0.05 mm of each other.", now);
+                    self.toast(tr("Nothing to join: no open ends within 0.05 mm of each other."), now);
                 } else {
                     self.sel = joined;
                     self.touch();
-                    self.toast("Joined into continuous paths.", now);
+                    self.toast(tr("Joined into continuous paths."), now);
                 }
             }
             Action::ToolMirrorLine => {
@@ -2462,7 +2463,7 @@ impl App {
                 }
                 set_layer_defaults(&self.settings.layer_defaults);
                 self.save_settings(now);
-                self.toast(format!("Saved {} color(s) as defaults for new projects. Other colors keep their defaults.", cuts.len()), now);
+                self.toast(tf!("Saved {0} color(s) as defaults for new projects. Other colors keep their defaults.", 0 = cuts.len()), now);
             }
             Action::NewTab => self.new_tab(None),
             Action::DuplicateTab => {
@@ -2649,7 +2650,7 @@ impl App {
     /// Pasted SVG (from a drawing program, a browser, or BurnCraft itself), centered on the mouse.
     pub fn paste_svg(&mut self, text: &str, now: f64) {
         let at = self.canvas.pointer_world.unwrap_or(p2(self.settings.device.width / 2.0, self.settings.device.height / 2.0));
-        self.add_svg(text.as_bytes(), Some(at), "Pasted", now);
+        self.add_svg(text.as_bytes(), Some(at), tr("Pasted"), now);
     }
 
     /// Add an SVG's shapes: outlines on the layer nearest their color (curves kept), embedded pictures as
@@ -2665,7 +2666,7 @@ impl App {
     /// Import page `page` of a PDF.
     pub fn import_pdf_page(&mut self, data: &[u8], page: usize, now: f64) {
         match crate::pdf::import(data, page, self.settings.device.height) {
-            Ok(imp) => self.add_imported(imp, None, "Imported PDF", now),
+            Ok(imp) => self.add_imported(imp, None, tr("Imported PDF"), now),
             Err(e) => self.error(e, now),
         }
     }
@@ -2706,9 +2707,9 @@ impl App {
         self.doc.sync_cuts();
         self.sel = (start..self.doc.shapes.len()).collect();
         self.touch();
-        let mut msg = format!("{what}: {n} shape(s), on the layers nearest their colors");
+        let mut msg = tf!("{what}: {n} shape(s), on the layers nearest their colors", what = what, n = n);
         if imp.skipped_text > 0 {
-            msg.push_str(&format!(". {} text item(s) left out: convert text to outlines in the program that made it first", imp.skipped_text));
+            msg.push_str(&tf!(". {0} text item(s) left out: convert text to outlines in the program that made it first", 0 = imp.skipped_text));
         }
         for note in &imp.notes {
             let mut c = note.chars();
@@ -2723,7 +2724,7 @@ impl App {
         for p in paths.into_iter().take(20) {
             match std::fs::read(&p) {
                 Ok(bytes) => self.import_bytes(&p.to_string_lossy(), bytes, now),
-                Err(e) => self.error(format!("Couldn't read {}: {e}", p.display()), now),
+                Err(e) => self.error(tf!("Couldn't read {0}: {e}", 0 = p.display(), e = e), now),
             }
         }
     }
@@ -2746,9 +2747,9 @@ impl App {
                 if crate::platform::clipboard_set_image(w as usize, h as usize, rgba) {
                     self.clipboard = shapes;
                     self.clip_picture = Some(fp);
-                    self.toast(format!("Copied as a {w} × {h} picture"), now);
+                    self.toast(tf!("Copied as a {w} × {h} picture", w = w, h = h), now);
                 } else {
-                    self.error("The picture couldn't be put on the clipboard.", now);
+                    self.error(tr("The picture couldn't be put on the clipboard."), now);
                 }
             }
             Err(e) => self.error(e, now),
@@ -2765,7 +2766,7 @@ impl App {
         self.doc.sync_cuts();
         let shapes = crate::export::gather(&self.doc, &self.sel, &o);
         if shapes.is_empty() {
-            self.error(if o.selection { "Nothing selected to export." } else { "Nothing to export (only layers that don't burn? Tick \u{201c}Include layers that don't burn\u{201d})." }, now);
+            self.error(if o.selection { tr("Nothing selected to export.") } else { tr("Nothing to export (only layers that don't burn? Tick \u{201c}Include layers that don't burn\u{201d}).") }, now);
             return;
         }
         let bed = BBox { min: p2(0.0, 0.0), max: p2(self.settings.device.width, self.settings.device.height) };
@@ -2778,16 +2779,16 @@ impl App {
         };
         let stem = self.doc.title.clone().or_else(|| self.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string())).unwrap_or_else(|| "design".into());
         let name = format!("{stem}.{}", o.format.ext());
-        match self.save_file(&format!("{} file", o.format.label()), &[o.format.ext()], &name, &bytes) {
+        match self.save_file(&tf!("{0} file", 0 = o.format.label()), &[o.format.ext()], &name, &bytes) {
             Ok(_) => {
                 self.win_export = false;
-                let mut msg = format!("Exported {} shape(s) as {}", shapes.len(), o.format.label());
+                let mut msg = tf!("Exported {0} shape(s) as {1}", 0 = shapes.len(), 1 = o.format.label());
                 if let Some(n) = note {
                     msg.push_str(&format!(" ({n})"));
                 }
                 self.toast(msg, now);
             }
-            Err(Some(e)) => self.error(format!("Could not export: {e}"), now),
+            Err(Some(e)) => self.error(tf!("Could not export: {e}", e = e), now),
             Err(None) => {}
         }
     }
@@ -2945,8 +2946,8 @@ pub fn set_layer_defaults(defaults: &[CutSetting]) {
 pub fn confirm_discard() -> bool {
     matches!(
         crate::platform::MessageDialog::new()
-            .set_title("Unsaved changes")
-            .set_description("This project has changes that aren't saved. Discard them?")
+            .set_title(tr("Unsaved changes"))
+            .set_description(tr("This project has changes that aren't saved. Discard them?"))
             .set_buttons(crate::platform::MessageButtons::YesNo)
             .show(),
         crate::platform::MessageDialogResult::Yes

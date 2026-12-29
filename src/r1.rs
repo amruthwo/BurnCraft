@@ -6,6 +6,7 @@
 //! assist and progress in between, in the format that profile describes. The start commands choose the work
 //! coordinates, so unlike other G-code files these must not contain a G54 or a homing command of our own.
 
+use crate::lang::{tr, tf};
 use crate::gcode::{Device, Job};
 use crate::geom::fmt_num;
 use serde::{Deserialize, Serialize};
@@ -65,13 +66,13 @@ impl R1 {
         let f = self.focus;
         let (v, z) = if f.measured { (f.distance, MEASURE_Z - f.distance) } else { (f.thickness, SLATS_Z + f.thickness) };
         if !v.is_finite() || v <= 0.0 {
-            return Err(if f.measured { "Enter the distance Bambu Suite measured first (Laser panel)." } else { "Enter the material's thickness first (Laser panel)." }.into());
+            return Err(if f.measured { tr("Enter the distance Bambu Suite measured first (Laser panel).") } else { tr("Enter the material's thickness first (Laser panel).") }.into());
         }
         if z > p.safe_z {
-            return Err(format!("This material is too tall: the head travels at Z {}, below the focus height of Z {}. Use Bambu Suite for this job.", fmt_num(p.safe_z), f3(z)));
+            return Err(tf!("This material is too tall: the head travels at Z {0}, below the focus height of Z {1}. Use Bambu Suite for this job.", 0 = fmt_num(p.safe_z), 1 = f3(z)));
         }
         if z < MIN_Z {
-            return Err(format!("That height (Z {}) is below the slats. Check the measurement, or use Bambu Suite for this job.", f3(z)));
+            return Err(tf!("That height (Z {0}) is below the slats. Check the measurement, or use Bambu Suite for this job.", 0 = f3(z)));
         }
         Ok(z)
     }
@@ -89,8 +90,8 @@ pub fn is_r1(d: &serde_json::Value) -> bool {
 
 /// Read Bambu's profile. It's refused when it writes moves in a way BurnCraft doesn't know.
 pub fn read_profile(d: &serde_json::Value) -> Result<Profile, String> {
-    let set = d.get("Settings").ok_or("the R1 profile has no settings")?;
-    let blocks = set.get("GCodeBlocks").ok_or("the R1 profile has no G-code in it")?;
+    let set = d.get("Settings").ok_or(tr("the R1 profile has no settings"))?;
+    let blocks = set.get("GCodeBlocks").ok_or(tr("the R1 profile has no G-code in it"))?;
     let block = |k: &str| blocks.get(k).and_then(|v| v.as_str()).unwrap_or("").trim().replace("\r\n", "\n");
     for (k, want) in [
         ("move_cut", "G1 [X]{x} [Y]{y} [Z]{z} [A]{rot} [S]{power} [F]{speed}"),
@@ -105,12 +106,12 @@ pub fn read_profile(d: &serde_json::Value) -> Result<Profile, String> {
         ("pierce", ""),
     ] {
         if block(k).split_whitespace().ne(want.split_whitespace()) {
-            return Err(format!("this version of Bambu's R1 profile works differently (\"{k}\" changed), and BurnCraft doesn't know it yet. Please report it."));
+            return Err(tf!("this version of Bambu's R1 profile works differently (\"{k}\" changed), and BurnCraft doesn't know it yet. Please report it.", k = k));
         }
     }
     let num = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_f64()).filter(|x| *x > 0.0);
     if set.get("Units").and_then(|u| u.as_i64()).is_some_and(|u| u != 1) || ["MirrorX", "MirrorY"].iter().any(|k| d.get(*k).and_then(|b| b.as_bool()) == Some(true)) {
-        return Err("this version of Bambu's R1 profile counts positions differently, and BurnCraft doesn't know it yet. Please report it.".into());
+        return Err(tr("this version of Bambu's R1 profile counts positions differently, and BurnCraft doesn't know it yet. Please report it.").into());
     }
     let p = Profile {
         header: block("header"),
@@ -125,7 +126,7 @@ pub fn read_profile(d: &serde_json::Value) -> Result<Profile, String> {
         s_max: num(set, "S_Scale").unwrap_or(1000.0),
     };
     if p.header.is_empty() || p.start.is_empty() || p.air_on.is_empty() || p.air_off.is_empty() || p.safe_z <= SLATS_Z || !raises_first(&p.end) {
-        return Err("this R1 profile is missing commands BurnCraft relies on (the start, the end, air assist, or a safe travel height).".into());
+        return Err(tr("this R1 profile is missing commands BurnCraft relies on (the start, the end, air assist, or a safe travel height).").into());
     }
     Ok(p)
 }
@@ -148,7 +149,7 @@ pub fn device_text(bytes: &[u8]) -> Result<String, String> {
     if !bytes.starts_with(b"PK") {
         return Ok(String::from_utf8_lossy(bytes).into_owned());
     }
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|_| "the file is damaged")?;
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|_| tr("the file is damaged"))?;
     for i in 0..zip.len().min(1000) {
         let Ok(f) = zip.by_index(i) else { continue };
         if !f.name().is_ok_and(|n| n.to_ascii_lowercase().ends_with(".lbdev")) {
@@ -157,11 +158,11 @@ pub fn device_text(bytes: &[u8]) -> Result<String, String> {
         let mut b = Vec::new();
         f.take(MAX + 1).read_to_end(&mut b).map_err(|e| e.to_string())?;
         if b.len() as u64 > MAX {
-            return Err("the device in it is too big".into());
+            return Err(tr("the device in it is too big").into());
         }
         return Ok(String::from_utf8_lossy(&b).into_owned());
     }
-    Err("there's no laser in it".into())
+    Err(tr("there's no laser in it").into())
 }
 
 fn f3(v: f64) -> String {
@@ -172,15 +173,15 @@ fn f3(v: f64) -> String {
 pub fn file(job: &Job, dev: &Device) -> Result<String, String> {
     let p = dev.r1.profile.as_ref().ok_or(NO_PROFILE)?;
     if dev.rotary.enabled {
-        return Err("Rotary jobs aren't supported on the R1. Switch the rotary off, or use Bambu Suite.".into());
+        return Err(tr("Rotary jobs aren't supported on the R1. Switch the rotary off, or use Bambu Suite.").into());
     }
     let z = dev.r1.z()?;
     if !job.moves.iter().any(|m| m.power > 0.0) {
-        return Err("Nothing to burn: no layer with Burn switched on has shapes inside the bed.".into());
+        return Err(tr("Nothing to burn: no layer with Burn switched on has shapes inside the bed.").into());
     }
     let ok = |q: crate::geom::P2| (-0.001..=p.width + 0.001).contains(&q.x) && (-0.001..=p.height + 0.001).contains(&q.y);
     if !job.moves.iter().all(|m| ok(m.from) && ok(m.to)) {
-        return Err(format!("This job goes past the R1's work area ({} × {} mm). Set that size in Settings → Laser.", fmt_num(p.width), fmt_num(p.height)));
+        return Err(tf!("This job goes past the R1's work area ({0} × {1} mm). Set that size in Settings → Laser.", 0 = fmt_num(p.width), 1 = fmt_num(p.height)));
     }
     // a laser-off move at the travel speed is a G0; one at burning speed (overscan) stays a G1
     let rapid = |m: &crate::gcode::Move| m.power <= 0.0 && m.speed == dev.rapid_speed;

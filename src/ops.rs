@@ -1,5 +1,6 @@
 //! Editing operations on a document and a selection of top-level shapes.
 
+use crate::lang::tr;
 use crate::geom::*;
 use crate::model::*;
 use geo::{BooleanOps, Buffer, Coord, LineString, MultiPolygon, Polygon};
@@ -309,11 +310,11 @@ pub enum BoolOp {
 /// Combine the selection; the result replaces the selected shapes. Returns the new index.
 pub fn boolean(doc: &mut Document, sel: &[usize], op: BoolOp) -> Result<usize, String> {
     if sel.len() < 2 {
-        return Err("Select at least two closed shapes.".into());
+        return Err(tr("Select at least two closed shapes.").into());
     }
     let shapes: Vec<&Shape> = sel.iter().map(|i| &doc.shapes[*i]).collect();
     if shapes.iter().any(|s| s.is_bitmap() || !s.is_closed()) {
-        return Err("All selected shapes must be closed outlines (no images or open lines).".into());
+        return Err(tr("All selected shapes must be closed outlines (no images or open lines).").into());
     }
     let layer = shapes[0].layer;
     let mps: Vec<MultiPolygon<f64>> = shapes.iter().map(|s| to_multipolygon(&s.world_outline(0.02))).collect();
@@ -330,7 +331,7 @@ pub fn boolean(doc: &mut Document, sel: &[usize], op: BoolOp) -> Result<usize, S
     }
     let lines = from_multipolygon(&acc);
     if lines.is_empty() {
-        return Err("The result is empty.".into());
+        return Err(tr("The result is empty.").into());
     }
     let mut idx = sel.to_vec();
     idx.sort();
@@ -539,7 +540,7 @@ pub fn offset(doc: &mut Document, sel: &[usize], o: &OffsetOpts) -> Result<Vec<u
         }
     }
     if new_shapes.is_empty() {
-        return Err("Nothing to offset: select shapes or lines (not images).".into());
+        return Err(tr("Nothing to offset: select shapes or lines (not images).").into());
     }
     let mut out = Vec::new();
     if o.replace {

@@ -102,6 +102,10 @@ with **Preview** and **Frame** at low power before burning it for real.
   Discard). Your own files are only written when you save.
 * Built-in help and a replayable Welcome Tour.
 
+### Languages
+
+English, and first drafts in Dutch, French, German, Portuguese (Brazil) and Spanish (Settings → Look and feel → Language). The drafts were made with AI and nobody who speaks the language has checked them yet, so safety warnings stay in English until someone does. **[Help translate BurnCraft](lang/README.md)**: correct a text or add a language, no programming needed.
+
 ## Download
 
 Get the latest version from [Releases](https://github.com/amruthwo/BurnCraft/releases):

@@ -6,6 +6,7 @@
 //! outlines. Text and dimensions are left out with a note, and nothing a drawing points to (other drawings,
 //! pictures) is ever read. Export writes a plain DXF (R12) in millimeters with each layer as a DXF layer.
 
+use crate::lang::{tr, tf};
 use crate::geom::*;
 use crate::model::*;
 use crate::vecio::{self, Seg};
@@ -97,12 +98,12 @@ fn unit_mm(code: i64) -> Option<f64> {
 /// Read a DXF drawing. Coordinates come out in mm, where the drawing put them.
 pub fn import(data: &[u8]) -> Result<crate::svg::Imported, String> {
     if data.starts_with(b"AutoCAD Binary DXF") {
-        return Err("This is a binary DXF. Save it as a text (ASCII) DXF in your CAD program, then import that.".into());
+        return Err(tr("This is a binary DXF. Save it as a text (ASCII) DXF in your CAD program, then import that.").into());
     }
     let text = String::from_utf8_lossy(data);
     let pairs = pairs(&text);
     if !pairs.iter().any(|(c, v)| *c == 0 && v == "SECTION") {
-        return Err("This doesn't look like a DXF drawing.".into());
+        return Err(tr("This doesn't look like a DXF drawing.").into());
     }
     // sections
     let mut units: Option<f64> = None;
@@ -198,24 +199,24 @@ pub fn import(data: &[u8]) -> Result<crate::svg::Imported, String> {
         }
     }
     if too_many {
-        out.notes.push(format!("the drawing repeats its blocks into more than {MAX_DRAWN} pieces, so only the first {MAX_DRAWN} came in"));
+        out.notes.push(tf!("the drawing repeats its blocks into more than {MAX_DRAWN} pieces, so only the first {MAX_DRAWN} came in", MAX_DRAWN = MAX_DRAWN));
     }
     if !unit_said {
-        out.notes.push("the drawing doesn't say its units, so they were read as millimeters".into());
+        out.notes.push(tr("the drawing doesn't say its units, so they were read as millimeters").into());
     }
     let mut other: Vec<_> = skipped.other.into_iter().collect();
     other.sort();
     for (kind, n) in other {
         let what = match kind.as_str() {
-            "IMAGE" => "linked picture(s) (pictures in other files are never read)".to_string(),
-            "HATCH" | "SOLID" => "filled area(s) (their outlines come in where they're drawn as lines)".to_string(),
-            "XREF" => "reference(s) to other drawings (other files are never read)".to_string(),
+            "IMAGE" => tr("linked picture(s) (pictures in other files are never read)").to_string(),
+            "HATCH" | "SOLID" => tr("filled area(s) (their outlines come in where they're drawn as lines)").to_string(),
+            "XREF" => tr("reference(s) to other drawings (other files are never read)").to_string(),
             _ => format!("{} item(s)", kind.to_lowercase()),
         };
-        out.notes.push(format!("{n} {what} left out"));
+        out.notes.push(tf!("{n} {what} left out", n = n, what = what));
     }
     if out.paths.is_empty() && out.on_layers.is_empty() {
-        return Err(if out.skipped_text > 0 { "This DXF only has text. Explode the text into lines (or convert it to geometry) in your CAD program first.".into() } else { "This DXF has no shapes BurnCraft can use.".into() });
+        return Err(if out.skipped_text > 0 { tr("This DXF only has text. Explode the text into lines (or convert it to geometry) in your CAD program first.").into() } else { tr("This DXF has no shapes BurnCraft can use.").into() });
     }
     Ok(out)
 }

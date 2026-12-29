@@ -1,5 +1,6 @@
 //! Document model: shapes, layers (cut settings) and the project.
 
+use crate::lang::{tr, tf};
 use crate::geom::*;
 use std::sync::Arc;
 
@@ -48,11 +49,11 @@ impl CutMode {
     pub const ALL: [CutMode; 5] = [CutMode::Line, CutMode::Fill, CutMode::FillLine, CutMode::OffsetFill, CutMode::Image];
     pub fn label(self) -> &'static str {
         match self {
-            CutMode::Line => "Line",
-            CutMode::Fill => "Fill",
-            CutMode::FillLine => "Fill + Line",
-            CutMode::OffsetFill => "Offset Fill",
-            CutMode::Image => "Image",
+            CutMode::Line => tr("Line"),
+            CutMode::Fill => tr("Fill"),
+            CutMode::FillLine => tr("Fill + Line"),
+            CutMode::OffsetFill => tr("Offset Fill"),
+            CutMode::Image => tr("Image"),
         }
     }
     /// Name used in the `type` attribute of `<CutSetting>`.
@@ -164,7 +165,7 @@ impl CutOverride {
             p.push(format!("{}%", crate::geom::fmt_num((v * 10.0).round() / 10.0)));
         }
         if let Some(v) = self.passes {
-            p.push(format!("{v} pass{}", if v == 1 { "" } else { "es" }));
+            p.push(if v == 1 { tr("1 pass").to_string() } else { tf!("{v} passes", v = v) });
         }
         if let Some(v) = self.interval {
             p.push(format!("{} mm interval", crate::geom::fmt_num(v)));
@@ -444,28 +445,28 @@ impl Dither {
     pub const ALL: [Dither; 9] = [Dither::Threshold, Dither::Grayscale, Dither::FloydSteinberg, Dither::Jarvis, Dither::Stucki, Dither::Atkinson, Dither::Sierra, Dither::Halftone, Dither::Slice3D];
     pub fn label(self) -> &'static str {
         match self {
-            Dither::Threshold => "Threshold",
-            Dither::Grayscale => "Grayscale",
-            Dither::FloydSteinberg => "Floyd–Steinberg",
-            Dither::Jarvis => "Jarvis",
-            Dither::Stucki => "Stucki",
-            Dither::Atkinson => "Atkinson",
-            Dither::Sierra => "Sierra",
-            Dither::Halftone => "Halftone",
-            Dither::Slice3D => "3D slice (depth)",
+            Dither::Threshold => tr("Threshold"),
+            Dither::Grayscale => tr("Grayscale"),
+            Dither::FloydSteinberg => tr("Floyd–Steinberg"),
+            Dither::Jarvis => tr("Jarvis"),
+            Dither::Stucki => tr("Stucki"),
+            Dither::Atkinson => tr("Atkinson"),
+            Dither::Sierra => tr("Sierra"),
+            Dither::Halftone => tr("Halftone"),
+            Dither::Slice3D => tr("3D slice (depth)"),
         }
     }
     pub fn hint(self) -> &'static str {
         match self {
-            Dither::Threshold => "Dark parts burn, light parts don't: for logos and line art",
-            Dither::Grayscale => "The power follows the darkness: smooth shading where the material allows it",
-            Dither::FloydSteinberg => "Dots spread to show shades: a good all-round choice for photos",
-            Dither::Jarvis => "Dots spread over a wider area: smooth, a little softer",
-            Dither::Stucki => "Like Jarvis, a little sharper: often the best for photos on wood",
-            Dither::Atkinson => "Lighter, high-contrast dots that keep detail: good for faces and sketches",
-            Dither::Sierra => "Between Floyd–Steinberg and Jarvis: smooth with less noise",
-            Dither::Halftone => "A screen of round dots, like newspaper printing (set the lines per inch and angle)",
-            Dither::Slice3D => "Depth engraving: darker places get more passes and burn deeper. Mainly for fiber and CO2 lasers on materials that carve away (wood, stone, metal)",
+            Dither::Threshold => tr("Dark parts burn, light parts don't: for logos and line art"),
+            Dither::Grayscale => tr("The power follows the darkness: smooth shading where the material allows it"),
+            Dither::FloydSteinberg => tr("Dots spread to show shades: a good all-round choice for photos"),
+            Dither::Jarvis => tr("Dots spread over a wider area: smooth, a little softer"),
+            Dither::Stucki => tr("Like Jarvis, a little sharper: often the best for photos on wood"),
+            Dither::Atkinson => tr("Lighter, high-contrast dots that keep detail: good for faces and sketches"),
+            Dither::Sierra => tr("Between Floyd–Steinberg and Jarvis: smooth with less noise"),
+            Dither::Halftone => tr("A screen of round dots, like newspaper printing (set the lines per inch and angle)"),
+            Dither::Slice3D => tr("Depth engraving: darker places get more passes and burn deeper. Mainly for fiber and CO2 lasers on materials that carve away (wood, stone, metal)"),
         }
     }
     /// The name a LightBurn project uses for this mode on an image layer (only the ones known for certain).
@@ -503,10 +504,10 @@ impl TextCase {
     pub const ALL: [TextCase; 4] = [TextCase::AsTyped, TextCase::Upper, TextCase::Lower, TextCase::Title];
     pub fn label(self) -> &'static str {
         match self {
-            TextCase::AsTyped => "As typed",
-            TextCase::Upper => "UPPER CASE",
-            TextCase::Lower => "lower case",
-            TextCase::Title => "Title Case",
+            TextCase::AsTyped => tr("As typed"),
+            TextCase::Upper => tr("UPPER CASE"),
+            TextCase::Lower => tr("lower case"),
+            TextCase::Title => tr("Title Case"),
         }
     }
     /// BurnCraft's case code (saved as `BcCase`). LightBurn itself only has an "Upper Case" checkbox,
@@ -660,10 +661,10 @@ impl Shape {
             return self.name.clone();
         }
         match &self.kind {
-            ShapeKind::Text { text, .. } => format!("Text \u{201c}{}\u{201d}", text.chars().take(16).collect::<String>()),
-            ShapeKind::Group(c) => format!("Group ({} items)", c.len()),
-            ShapeKind::Polygon { n, .. } => format!("Polygon ({n} sides)"),
-            _ => self.type_name().to_string(),
+            ShapeKind::Text { text, .. } => tf!("Text \u{201c}{0}\u{201d}", 0 = text.chars().take(16).collect::<String>()),
+            ShapeKind::Group(c) => tf!("Group ({0} items)", 0 = c.len()),
+            ShapeKind::Polygon { n, .. } => tf!("Polygon ({n} sides)", n = n),
+            _ => tr(self.type_name()).to_string(),
         }
     }
 

@@ -9,6 +9,7 @@
 //! - chuck (the object turns with the chuck): units per turn ÷ (π × object diameter);
 //! - roller (the object rests on rollers): units per turn ÷ (π × roller diameter), whatever the object's size.
 
+use crate::lang::{tr, tf};
 use crate::geom::*;
 use crate::model::Document;
 use serde::{Deserialize, Serialize};
@@ -126,10 +127,10 @@ pub fn warnings(doc: &Document, r: &RotarySettings, u: crate::settings::Units) -
     let mut w = Vec::new();
     let b = doc.bbox();
     if !b.is_empty() && b.height() > r.circumference() + 1e-6 {
-        w.push(format!("The design is {} {s} tall but the object is only {} {s} around: it would overlap itself.", crate::geom::fmt_num(u.round(b.height())), crate::geom::fmt_num(u.round(r.circumference())), s = u.suffix()));
+        w.push(tf!("The design is {0} {s} tall but the object is only {1} {s} around: it would overlap itself.", 0 = crate::geom::fmt_num(u.round(b.height())), s = u.suffix(), 1 = crate::geom::fmt_num(u.round(r.circumference()))));
     }
     if r.units_per_turn <= 0.0 {
-        w.push("Set how far the rotary axis moves for one turn (Rotary window).".into());
+        w.push(tr("Set how far the rotary axis moves for one turn (Rotary window).").into());
     }
     w
 }

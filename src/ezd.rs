@@ -7,6 +7,7 @@
 //!
 //! Exporting to .ezd isn't offered: the format is undocumented and EZCad2 is strict about what it opens.
 
+use crate::lang::{tr, tf};
 use crate::geom::*;
 use crate::model::*;
 
@@ -18,7 +19,7 @@ struct Reader<'a> {
 impl<'a> Reader<'a> {
     fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
         if self.pos + n > self.b.len() {
-            return Err("the file ends early".into());
+            return Err(tr("the file ends early").into());
         }
         let s = &self.b[self.pos..self.pos + n];
         self.pos += n;
@@ -43,7 +44,7 @@ impl<'a> Reader<'a> {
     fn items(&mut self) -> Result<Vec<&'a [u8]>, String> {
         let n = self.i32()?;
         if !(0..=100_000).contains(&n) {
-            return Err("unexpected data".into());
+            return Err(tr("unexpected data").into());
         }
         let mut out = Vec::with_capacity(n as usize);
         for _ in 0..n {
@@ -52,7 +53,7 @@ impl<'a> Reader<'a> {
                 break;
             }
             if !(0..=64 * 1024 * 1024).contains(&len) {
-                return Err("unexpected data".into());
+                return Err(tr("unexpected data").into());
             }
             out.push(self.take(len as usize)?);
         }
@@ -172,7 +173,7 @@ fn huffman(r: &mut Reader, want: usize) -> Result<Vec<u8>, String> {
                     break 'bytes;
                 }
             } else if len > max_len {
-                return Err("the drawing data is damaged".into());
+                return Err(tr("the drawing data is damaged").into());
             }
         }
     }
@@ -311,17 +312,17 @@ fn object(r: &mut Reader) -> Result<Option<Obj>, String> {
             r.items()?;
             Obj::Other
         }
-        _ => return Err(format!("unknown object type {kind:#x}")),
+        _ => return Err(tf!("unknown object type {kind}", kind = format_args!("{:#x}", kind))),
     };
     Ok(Some(o))
 }
 
 fn parse(bytes: &[u8]) -> Result<Parsed, String> {
     let mut r = Reader { b: bytes, pos: 0 };
-    let magic = r.take(16).map_err(|_| "not an EZCad2 file".to_string())?;
+    let magic = r.take(16).map_err(|_| tr("not an EZCad2 file").to_string())?;
     let m: Vec<u16> = magic.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
     if String::from_utf16_lossy(&m) != "EZCADUNI" {
-        return Err("not an EZCad2 file (no EZCADUNI header)".into());
+        return Err(tr("not an EZCad2 file (no EZCADUNI header)").into());
     }
     r.take(4 + 4 + 60 * 3 + 140)?;
     let mut seek = [0i32; 7];
@@ -522,10 +523,10 @@ pub fn import(bytes: &[u8], bed_w: f64, bed_h: f64) -> Result<Import, String> {
         }
     }
     if skipped > 0 {
-        out.notes.push(format!("{skipped} EZCad item(s) (timers, inputs/outputs, axis moves or unreadable images) aren't drawings and were left out."));
+        out.notes.push(tf!("{skipped} EZCad item(s) (timers, inputs/outputs, axis moves or unreadable images) aren't drawings and were left out.", skipped = skipped));
     }
     if out.shapes.is_empty() {
-        return Err("no drawings found in this EZCad2 file".into());
+        return Err(tr("no drawings found in this EZCad2 file").into());
     }
     Ok(out)
 }

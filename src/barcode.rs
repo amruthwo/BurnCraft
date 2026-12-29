@@ -1,5 +1,6 @@
 //! QR / Data Matrix / 1D barcodes as engravable vector rectangles.
 
+use crate::lang::{tr, tf};
 use crate::geom::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,12 +17,12 @@ impl Kind {
     pub const ALL: [Kind; 6] = [Kind::Qr, Kind::DataMatrix, Kind::Code128, Kind::Ean13, Kind::UpcA, Kind::Code39];
     pub fn label(self) -> &'static str {
         match self {
-            Kind::Qr => "QR code",
-            Kind::DataMatrix => "Data Matrix",
-            Kind::Code128 => "Code 128",
-            Kind::Ean13 => "EAN-13",
-            Kind::UpcA => "UPC-A",
-            Kind::Code39 => "Code 39",
+            Kind::Qr => tr("QR code"),
+            Kind::DataMatrix => tr("Data Matrix"),
+            Kind::Code128 => tr("Code 128"),
+            Kind::Ean13 => tr("EAN-13"),
+            Kind::UpcA => tr("UPC-A"),
+            Kind::Code39 => tr("Code 39"),
         }
     }
     pub fn is_2d(self) -> bool {
@@ -29,12 +30,12 @@ impl Kind {
     }
     pub fn hint(self) -> &'static str {
         match self {
-            Kind::Qr => "Any text or a web address",
-            Kind::DataMatrix => "Any text; small and robust, common on parts",
-            Kind::Code128 => "Letters, digits and symbols",
-            Kind::Ean13 => "12 digits (the check digit is added)",
-            Kind::UpcA => "11 digits (the check digit is added)",
-            Kind::Code39 => "Capital letters, digits, - . $ / + % and space",
+            Kind::Qr => tr("Any text or a web address"),
+            Kind::DataMatrix => tr("Any text; small and robust, common on parts"),
+            Kind::Code128 => tr("Letters, digits and symbols"),
+            Kind::Ean13 => tr("12 digits (the check digit is added)"),
+            Kind::UpcA => tr("11 digits (the check digit is added)"),
+            Kind::Code39 => tr("Capital letters, digits, - . $ / + % and space"),
         }
     }
 }
@@ -69,7 +70,7 @@ pub struct Matrix {
 /// A QR code with the lowest error correction: the fewest, biggest dots for the text (Colony tiles, where the
 /// code is burned crisply and kept clean).
 pub fn encode_qr_compact(text: &str) -> Result<Matrix, String> {
-    let q = qrcode::QrCode::with_error_correction_level(text.as_bytes(), qrcode::EcLevel::L).map_err(|e| format!("Can't make a QR code: {e:?}"))?;
+    let q = qrcode::QrCode::with_error_correction_level(text.as_bytes(), qrcode::EcLevel::L).map_err(|e| tf!("Can't make a QR code: {e}", e = format_args!("{:?}", e)))?;
     let w = q.width();
     Ok(Matrix { w, h: w, dark: q.to_colors().into_iter().map(|c| c == qrcode::Color::Dark).collect() })
 }
@@ -78,12 +79,12 @@ pub fn encode(kind: Kind, text: &str) -> Result<Matrix, String> {
     let bars = |v: Vec<u8>| Matrix { w: v.len(), h: 1, dark: v.into_iter().map(|b| b == 1).collect() };
     match kind {
         Kind::Qr => {
-            let q = qrcode::QrCode::new(text.as_bytes()).map_err(|e| format!("Can't make a QR code: {e:?}"))?;
+            let q = qrcode::QrCode::new(text.as_bytes()).map_err(|e| tf!("Can't make a QR code: {e}", e = format_args!("{:?}", e)))?;
             let w = q.width();
             Ok(Matrix { w, h: w, dark: q.to_colors().into_iter().map(|c| c == qrcode::Color::Dark).collect() })
         }
         Kind::DataMatrix => {
-            let dm = datamatrix::DataMatrix::encode_str(text, datamatrix::SymbolList::default()).map_err(|e| format!("Can't make a Data Matrix: {e:?}"))?;
+            let dm = datamatrix::DataMatrix::encode_str(text, datamatrix::SymbolList::default()).map_err(|e| tf!("Can't make a Data Matrix: {e}", e = format_args!("{:?}", e)))?;
             let bm = dm.bitmap();
             let (w, h) = (bm.width(), bm.height());
             let mut dark = vec![false; w * h];
@@ -95,25 +96,25 @@ pub fn encode(kind: Kind, text: &str) -> Result<Matrix, String> {
             Ok(Matrix { w, h, dark })
         }
         Kind::Code128 => {
-            let c = barcoders::sym::code128::Code128::new(format!("\u{0181}{text}")).map_err(|e| format!("Code 128 can't hold that text: {e:?}"))?;
+            let c = barcoders::sym::code128::Code128::new(format!("\u{0181}{text}")).map_err(|e| tf!("Code 128 can't hold that text: {e}", e = format_args!("{:?}", e)))?;
             Ok(bars(c.encode()))
         }
         Kind::Ean13 => {
             let digits: String = text.chars().filter(|c| c.is_ascii_digit()).take(12).collect();
-            let c = barcoders::sym::ean13::EAN13::new(&digits).map_err(|e| format!("EAN-13 needs 12 digits: {e:?}"))?;
+            let c = barcoders::sym::ean13::EAN13::new(&digits).map_err(|e| tf!("EAN-13 needs 12 digits: {e}", e = format_args!("{:?}", e)))?;
             Ok(bars(c.encode()))
         }
         Kind::UpcA => {
             let digits: String = text.chars().filter(|c| c.is_ascii_digit()).take(11).collect();
             if digits.len() != 11 {
-                return Err("UPC-A needs 11 digits.".into());
+                return Err(tr("UPC-A needs 11 digits.").into());
             }
             // UPC-A is EAN-13 with a leading zero
-            let c = barcoders::sym::ean13::EAN13::new(format!("0{digits}")).map_err(|e| format!("UPC-A: {e:?}"))?;
+            let c = barcoders::sym::ean13::EAN13::new(format!("0{digits}")).map_err(|e| tf!("UPC-A: {e}", e = format_args!("{:?}", e)))?;
             Ok(bars(c.encode()))
         }
         Kind::Code39 => {
-            let c = barcoders::sym::code39::Code39::new(text.to_uppercase()).map_err(|e| format!("Code 39 can't hold that text: {e:?}"))?;
+            let c = barcoders::sym::code39::Code39::new(text.to_uppercase()).map_err(|e| tf!("Code 39 can't hold that text: {e}", e = format_args!("{:?}", e)))?;
             Ok(bars(c.encode()))
         }
     }

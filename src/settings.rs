@@ -1,5 +1,6 @@
 //! User preferences, saved as JSON in the platform's config folder.
 
+use crate::lang::tr;
 use crate::gcode::Device;
 use crate::shortcuts::Keymap;
 use serde_json::{json, Value};
@@ -133,6 +134,8 @@ pub struct Settings {
     pub recent: Vec<String>,
     /// Untested laser types (`Controller::id`) whose warning has been accepted.
     pub untested_ok: Vec<String>,
+    /// Interface language: "en", another code from lang/, or "" for the computer's own.
+    pub language: String,
     pub snap_grid: bool,
     pub snap_points: bool,
     pub grid_step: f64,
@@ -185,9 +188,9 @@ impl AiProvider {
     pub const ALL: [AiProvider; 3] = [AiProvider::Anthropic, AiProvider::OpenAiCompatible, AiProvider::Mcp];
     pub fn label(self) -> &'static str {
         match self {
-            AiProvider::Anthropic => "Claude (Anthropic API)",
-            AiProvider::OpenAiCompatible => "OpenAI-compatible (OpenAI, Ollama, LM Studio, OpenRouter…)",
-            AiProvider::Mcp => "MCP server (any tool)",
+            AiProvider::Anthropic => tr("Claude (Anthropic API)"),
+            AiProvider::OpenAiCompatible => tr("OpenAI-compatible (OpenAI, Ollama, LM Studio, OpenRouter…)"),
+            AiProvider::Mcp => tr("MCP server (any tool)"),
         }
     }
     pub fn id(self) -> &'static str {
@@ -240,6 +243,7 @@ impl Default for Settings {
             mcp: McpConfig::default(),
             recent: Vec::new(),
             untested_ok: Vec::new(),
+            language: String::new(),
             snap_grid: true,
             snap_points: true,
             grid_step: 10.0,
@@ -297,13 +301,13 @@ impl Settings {
     /// In the browser, settings live in the page's local storage.
     #[cfg(target_arch = "wasm32")]
     pub fn save(&self) -> Result<(), String> {
-        let s = web_storage().ok_or("the browser doesn't allow saving settings (private window?)")?;
-        s.set_item(WEB_KEY, &self.to_json().to_string()).map_err(|_| "the browser's storage is full or blocked".to_string())
+        let s = web_storage().ok_or(tr("the browser doesn't allow saving settings (private window?)"))?;
+        s.set_item(WEB_KEY, &self.to_json().to_string()).map_err(|_| tr("the browser's storage is full or blocked").to_string())
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     pub fn save(&self) -> Result<(), String> {
-        let p = Self::path().ok_or("no config folder")?;
+        let p = Self::path().ok_or(tr("no config folder"))?;
         if let Some(d) = p.parent() {
             std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
         }
@@ -322,6 +326,7 @@ impl Settings {
             "mcp": { "command": self.mcp.command, "args": self.mcp.args, "tool": self.mcp.tool, "instructions": self.mcp.instructions },
             "recent": self.recent,
             "untested_ok": self.untested_ok,
+            "language": self.language,
             "snap_grid": self.snap_grid,
             "snap_points": self.snap_points,
             "grid_step": self.grid_step,
@@ -414,6 +419,7 @@ impl Settings {
             s.mcp.tool = t(m, "tool").unwrap_or(s.mcp.tool.clone());
             s.mcp.instructions = t(m, "instructions").unwrap_or(s.mcp.instructions.clone());
         }
+        s.language = t(v, "language").unwrap_or_default();
         if let Some(r) = v.get("untested_ok").and_then(|r| r.as_array()) {
             s.untested_ok = r.iter().filter_map(|x| x.as_str().map(String::from)).collect();
         }

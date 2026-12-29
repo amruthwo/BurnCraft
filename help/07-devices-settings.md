@@ -63,6 +63,7 @@ Settings → **About BurnCraft** shows the version, how this copy was installed 
 
 ## Other settings
 
+- Language: BurnCraft starts in your computer's language when a checked translation exists, or choose one here. A language marked "(draft)" hasn't been checked by a speaker yet, so its safety warnings stay in English. These help pages are in English. To correct a translation or add a language, see the `lang` folder on GitHub.
 - Theme, interface size, units (mm or inches), grid spacing. With inches chosen, every size, distance and speed in BurnCraft is shown and typed in inches (speeds in in/s). Projects are still saved in mm, so they open the same for everyone.
 - Ribbon labels and the compact two-row ribbon.
 - Cut optimization (see Layers and burning).

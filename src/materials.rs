@@ -1,6 +1,7 @@
 //! The material library: saved laser settings for a material and thickness on a laser, applied to layers.
 //! Kept in the app's data folder (the browser's storage on the web), and shared as a .json file.
 
+use crate::lang::tr;
 use crate::model::{CutMode, CutSetting};
 use serde::{Deserialize, Serialize};
 
@@ -87,7 +88,7 @@ impl Material {
 
     /// "Birch plywood 3 mm · Cut", for lists.
     pub fn title(&self) -> String {
-        let name = if self.name.is_empty() { "Unnamed material" } else { &self.name };
+        let name = if self.name.is_empty() { tr("Unnamed material") } else { &self.name };
         let t = if self.thickness > 0.0 { format!(" {} mm", crate::geom::fmt_num(self.thickness)) } else { String::new() };
         format!("{name}{t} · {}", CutMode::from_file_name(&self.mode).label())
     }
@@ -142,9 +143,9 @@ impl Library {
 
     /// Read a shared library file.
     pub fn from_json(text: &str) -> Result<Library, String> {
-        let mut l: Library = serde_json::from_str(text).map_err(|_| "This isn't a BurnCraft materials file.".to_string())?;
+        let mut l: Library = serde_json::from_str(text).map_err(|_| tr("This isn't a BurnCraft materials file.").to_string())?;
         if l.format != FORMAT {
-            return Err("This isn't a BurnCraft materials file.".into());
+            return Err(tr("This isn't a BurnCraft materials file.").into());
         }
         l.materials.truncate(MAX_MATERIALS);
         for m in &mut l.materials {
@@ -215,7 +216,7 @@ impl Library {
     pub fn save(&self) -> Result<(), String> {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let p = Self::path().ok_or("no data folder")?;
+            let p = Self::path().ok_or(tr("no data folder"))?;
             if let Some(d) = p.parent() {
                 std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
             }
@@ -226,8 +227,8 @@ impl Library {
         }
         #[cfg(target_arch = "wasm32")]
         {
-            let s = web_sys::window().and_then(|w| w.local_storage().ok().flatten()).ok_or("the browser doesn't allow saving (private window?)")?;
-            s.set_item(WEB_KEY, &self.to_json()).map_err(|_| "the browser's storage is full or blocked".to_string())
+            let s = web_sys::window().and_then(|w| w.local_storage().ok().flatten()).ok_or(tr("the browser doesn't allow saving (private window?)"))?;
+            s.set_item(WEB_KEY, &self.to_json()).map_err(|_| tr("the browser's storage is full or blocked").to_string())
         }
     }
 }

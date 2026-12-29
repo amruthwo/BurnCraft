@@ -1,6 +1,7 @@
 //! The Welcome Tour: a short walk through the window that dims everything except the part being explained.
 //! It starts by itself the first time BurnCraft runs and can be replayed from Settings or the View tab.
 
+use crate::lang::{tr, tf};
 use crate::app::{App, RibbonTab, SideTab};
 use crate::theme::{self, ACCENT};
 use egui::{pos2, vec2, Align2, Color32, Context, Id, Key, Order, Rect, RichText, Sense, Stroke, StrokeKind};
@@ -12,6 +13,12 @@ struct Step {
     target: &'static [&'static str],
     tab: Option<RibbonTab>,
     side: Option<SideTab>,
+}
+
+/// The tour's words, for the translation check.
+#[cfg(test)]
+pub fn texts() -> impl Iterator<Item = &'static str> {
+    STEPS.iter().flat_map(|s| [s.title, s.body])
 }
 
 const STEPS: &[Step] = &[
@@ -192,26 +199,26 @@ pub fn show(ctx: &Context, app: &mut App) {
                     ui.painter().circle_filled(r.center(), if k == i { 4.0 } else { 3.0 }, c);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(RichText::new(format!("{} of {}", i + 1, STEPS.len())).size(11.0).color(col.weak));
+                    ui.label(RichText::new(tf!("{0} of {1}", 0 = i + 1, 1 = STEPS.len())).size(11.0).color(col.weak));
                 });
             });
             ui.add_space(8.0);
-            ui.label(RichText::new(step.title).size(17.0).strong());
+            ui.label(RichText::new(crate::lang::tr(step.title)).size(17.0).strong());
             ui.add_space(6.0);
-            ui.label(RichText::new(step.body).size(13.5).color(col.text));
+            ui.label(RichText::new(crate::lang::tr(step.body)).size(13.5).color(col.text));
             ui.add_space(14.0);
             ui.horizontal(|ui| {
                 let last = i + 1 == STEPS.len();
-                if !last && ui.link(RichText::new("Skip tour").color(col.weak)).clicked() {
+                if !last && ui.link(RichText::new(tr("Skip tour")).color(col.weak)).clicked() {
                     quit = true;
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let label = if last { "Finish" } else if i == 0 { "Start tour" } else { "Next" };
+                    let label = if last { tr("Finish") } else if i == 0 { tr("Start tour") } else { tr("Next") };
                     let next = egui::Button::new(RichText::new(label).color(Color32::WHITE).strong()).fill(ACCENT).min_size(vec2(84.0, 28.0));
                     if ui.add(next).clicked() {
                         go = Some(1);
                     }
-                    if i > 0 && ui.add(egui::Button::new("Back").min_size(vec2(64.0, 28.0))).clicked() {
+                    if i > 0 && ui.add(egui::Button::new(tr("Back")).min_size(vec2(64.0, 28.0))).clicked() {
                         go = Some(-1);
                     }
                 });

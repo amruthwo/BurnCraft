@@ -1,6 +1,7 @@
 //! Generators: finger-joint boxes, living hinges, spur gears and jigsaw puzzles, made as ordinary shapes.
 //! BurnCraft's own code (written from the usual geometry of each, not ported from another project).
 
+use crate::lang::tr;
 use crate::geom::*;
 use crate::model::*;
 use geo::{BooleanOps, LineString, MultiPolygon, Polygon};
@@ -18,10 +19,10 @@ impl GenKind {
     pub const ALL: [GenKind; 4] = [GenKind::Box, GenKind::Hinge, GenKind::Gear, GenKind::Puzzle];
     pub fn label(self) -> &'static str {
         match self {
-            GenKind::Box => "Finger-joint box",
-            GenKind::Hinge => "Living hinge",
-            GenKind::Gear => "Gear",
-            GenKind::Puzzle => "Jigsaw puzzle",
+            GenKind::Box => tr("Finger-joint box"),
+            GenKind::Hinge => tr("Living hinge"),
+            GenKind::Gear => tr("Gear"),
+            GenKind::Puzzle => tr("Jigsaw puzzle"),
         }
     }
 }

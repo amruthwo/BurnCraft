@@ -1,5 +1,6 @@
 //! Image adjustments, dithering and bitmap-to-vector tracing.
 
+use crate::lang::tr;
 use crate::geom::*;
 use crate::model::*;
 
@@ -28,8 +29,8 @@ impl TraceEngine {
     pub const ALL: [TraceEngine; 2] = [TraceEngine::Precise, TraceEngine::Smooth];
     pub fn label(self) -> &'static str {
         match self {
-            TraceEngine::Precise => "Precise edges",
-            TraceEngine::Smooth => "Smooth curves (VTracer)",
+            TraceEngine::Precise => tr("Precise edges"),
+            TraceEngine::Smooth => tr("Smooth curves (VTracer)"),
         }
     }
 }

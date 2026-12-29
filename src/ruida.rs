@@ -13,6 +13,7 @@
 //!
 //! Not yet tested on a real controller.
 
+use crate::lang::{tr, tf};
 use crate::geom::{BBox, P2};
 use crate::gcode::{Device, Job};
 use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
@@ -376,25 +377,25 @@ struct Talk {
 
 /// Send a job; the laser starts burning it.
 pub fn send(job: &Job, dev: &Device) -> Arc<Running> {
-    start(dev, Talk { packets: packets(&job_commands(job, dev)), greet: true, wait: ANSWER, done: format!("Job sent to the Ruida controller at {}", dev.ip.trim()) })
+    start(dev, Talk { packets: packets(&job_commands(job, dev)), greet: true, wait: ANSWER, done: tf!("Job sent to the Ruida controller at {0}", 0 = dev.ip.trim()) })
 }
 
 /// Trace around the job with the laser off.
 pub fn frame(job: &Job, dev: &Device) -> Arc<Running> {
-    start(dev, Talk { packets: packets(&frame_commands(job, dev)), greet: true, wait: ANSWER, done: "Frame sent to the Ruida controller".into() })
+    start(dev, Talk { packets: packets(&frame_commands(job, dev)), greet: true, wait: ANSWER, done: tr("Frame sent to the Ruida controller").into() })
 }
 
 pub fn home(dev: &Device) -> Arc<Running> {
     // the controller may not answer until the head is home
-    start(dev, Talk { packets: vec![packet(&HOME)], greet: true, wait: Duration::from_secs(40), done: "Ruida laser homed".into() })
+    start(dev, Talk { packets: vec![packet(&HOME)], greet: true, wait: Duration::from_secs(40), done: tr("Ruida laser homed").into() })
 }
 
 pub fn pause(dev: &Device) -> Arc<Running> {
-    start(dev, Talk { packets: vec![packet(&PAUSE)], greet: false, wait: ANSWER, done: "Ruida job paused".into() })
+    start(dev, Talk { packets: vec![packet(&PAUSE)], greet: false, wait: ANSWER, done: tr("Ruida job paused").into() })
 }
 
 pub fn resume(dev: &Device) -> Arc<Running> {
-    start(dev, Talk { packets: vec![packet(&RESUME)], greet: false, wait: ANSWER, done: "Ruida job resumed".into() })
+    start(dev, Talk { packets: vec![packet(&RESUME)], greet: false, wait: ANSWER, done: tr("Ruida job resumed").into() })
 }
 
 pub fn stop(dev: &Device) -> Arc<Running> {
@@ -413,7 +414,7 @@ fn start(dev: &Device, talk: Talk) -> Arc<Running> {
 #[cfg(target_arch = "wasm32")]
 fn start_as(run: Arc<Running>, _dev: &Device, talk: Talk) -> Arc<Running> {
     let _ = (talk.packets, talk.greet, talk.wait, talk.done);
-    *run.result.lock().unwrap() = Some(Err("Network lasers can't be reached from the browser.".into()));
+    *run.result.lock().unwrap() = Some(Err(tr("Network lasers can't be reached from the browser.").into()));
     run
 }
 
@@ -443,15 +444,15 @@ mod net {
     const AT_THE_PANEL: &str = "If the laser is moving, stop it with the Stop button on its own panel or its emergency stop.";
 
     pub fn open(ip: &str, port: u16, from: u16) -> Result<Wire, String> {
-        let to = (ip, port).to_socket_addrs().map_err(|e| format!("can't find {ip}: {e}"))?.find(|a| a.is_ipv4()).ok_or_else(|| format!("can't find {ip}"))?;
-        let sock = UdpSocket::bind(("0.0.0.0", from)).map_err(|e| format!("can't open UDP port {from} (is another laser program running?): {e}"))?;
+        let to = (ip, port).to_socket_addrs().map_err(|e| tf!("can't find {ip}: {e}", ip = ip, e = e))?.find(|a| a.is_ipv4()).ok_or_else(|| tf!("can't find {ip}", ip = ip))?;
+        let sock = UdpSocket::bind(("0.0.0.0", from)).map_err(|e| tf!("can't open UDP port {from} (is another laser program running?): {e}", from = from, e = e))?;
         sock.set_read_timeout(Some(TICK)).map_err(|e| e.to_string())?;
         Ok(Wire { sock, to })
     }
 
     impl Wire {
         fn send(&self, p: &[u8]) -> Result<(), String> {
-            self.sock.send_to(p, self.to).map(|_| ()).map_err(|e| format!("couldn't reach {}: {e}", self.to.ip()))
+            self.sock.send_to(p, self.to).map(|_| ()).map_err(|e| tf!("couldn't reach {0}: {e}", 0 = self.to.ip(), e = e))
         }
         /// A one-byte answer from the controller, waiting a moment for it.
         fn answer(&self) -> Option<u8> {
@@ -490,7 +491,7 @@ mod net {
         let wire = match wire {
             Ok(w) => w,
             Err(e) => {
-                let e = if asked(run) == Ask::Stop as u8 { format!("{e}. The Stop was not sent. {AT_THE_PANEL}") } else { e };
+                let e = if asked(run) == Ask::Stop as u8 { tf!("{e}. The Stop was not sent. {AT_THE_PANEL}", e = e, AT_THE_PANEL = AT_THE_PANEL) } else { e };
                 if let Ok(mut g) = run.result.lock() {
                     *g = Some(Err(e));
                 }
@@ -546,7 +547,7 @@ mod net {
                 }
             }
             if !met {
-                return Err(format!("no answer from a Ruida controller at {}. Nothing was sent. Check the address and that the laser is on.", wire.to.ip()));
+                return Err(tf!("no answer from a Ruida controller at {0}. Nothing was sent. Check the address and that the laser is on.", 0 = wire.to.ip()));
             }
             // drop answers left over from before
             let quiet = Instant::now() + TICK * 4;
@@ -571,12 +572,12 @@ mod net {
                         wire.send(p)?;
                         until = Instant::now() + talk.wait;
                     }
-                    Some(ERR | NAK) => return Err(give_up(wire, i, n, "kept refusing")),
+                    Some(ERR | NAK) => return Err(give_up(wire, i, n, tr("kept refusing"))),
                     _ => {}
                 }
                 // no answer: the packet may still have been taken, and sending it twice could burn it twice
                 if Instant::now() > until {
-                    return Err(give_up(wire, i, n, "didn't answer"));
+                    return Err(give_up(wire, i, n, tr("didn't answer")));
                 }
             }
             run.progress.store(((i + 1) * 1000 / n) as u32, Ordering::Relaxed);
@@ -607,11 +608,11 @@ mod net {
         let end = if n == 1 {
             String::new()
         } else if send_stop(wire, 1).is_ok() {
-            " The job was stopped.".into()
+            tr(" The job was stopped.").into()
         } else {
-            format!(" The laser didn't confirm the Stop either. {AT_THE_PANEL}")
+            tf!(" The laser didn't confirm the Stop either. {AT_THE_PANEL}", AT_THE_PANEL = AT_THE_PANEL)
         };
-        format!("the laser at {} {what} packet {} of {n}.{end}", wire.to.ip(), i + 1)
+        tf!("the laser at {0} {what} packet {1} of {n}.{end}", 0 = wire.to.ip(), what = what, 1 = i + 1, n = n, end = end)
     }
 
     fn wait_ack(wire: &Wire, t: Duration) -> bool {
@@ -628,9 +629,9 @@ mod net {
         let (cmd, what) = if a == Ask::Pause as u8 { (PAUSE, "Pause") } else { (RESUME, "Resume") };
         wire.send(&packet(&cmd))?;
         if wait_ack(wire, Duration::from_secs(4)) {
-            Ok(format!("Ruida: {what} sent"))
+            Ok(tf!("Ruida: {what} sent", what = what))
         } else {
-            Err(format!("the laser didn't answer to {what}. {AT_THE_PANEL}"))
+            Err(tf!("the laser didn't answer to {what}. {AT_THE_PANEL}", what = what, AT_THE_PANEL = AT_THE_PANEL))
         }
     }
 
@@ -642,11 +643,11 @@ mod net {
             if wire.send(&packet(&STOP)).is_ok() && wait_ack(wire, Duration::from_millis(700)) {
                 acks += 1;
                 if acks > owed {
-                    return Ok("Ruida laser stopped".into());
+                    return Ok(tr("Ruida laser stopped").into());
                 }
             }
         }
-        Err(format!("the laser didn't confirm the Stop. {AT_THE_PANEL}"))
+        Err(tf!("the laser didn't confirm the Stop. {AT_THE_PANEL}", AT_THE_PANEL = AT_THE_PANEL))
     }
 
     #[cfg(test)]
@@ -746,7 +747,7 @@ mod net {
             assert!(run.ask(Ask::Pause), "still running");
             h.join().unwrap();
             assert!(from.elapsed() < Duration::from_secs(5));
-            assert_eq!(outcome(&run), Ok("Ruida laser stopped".into()));
+            assert_eq!(outcome(&run), Ok(tr("Ruida laser stopped").into()));
             assert!(rx.try_iter().all(|d| d == STOP), "nothing but Stop after Stop");
             assert!(!run.ask(Ask::Stop), "over: the app sends the Stop on its own");
         }

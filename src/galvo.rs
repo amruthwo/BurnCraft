@@ -8,6 +8,7 @@
 //! The galvo field is 0..=65535 in each direction across the lens's field (e.g. 110 mm), centered at 32768.
 //! BurnCraft's work area is that field, with (0, 0) at its front-left corner.
 
+use crate::lang::{tr, tf};
 use crate::gcode::{Device, Job};
 use crate::geom::*;
 use crate::model::Document;
@@ -85,9 +86,9 @@ impl Source {
     pub const ALL: [Source; 3] = [Source::Fiber, Source::Uv, Source::Co2];
     pub fn label(self) -> &'static str {
         match self {
-            Source::Fiber => "Fiber",
-            Source::Co2 => "CO2 galvo",
-            Source::Uv => "UV",
+            Source::Fiber => tr("Fiber"),
+            Source::Co2 => tr("CO2 galvo"),
+            Source::Uv => tr("UV"),
         }
     }
 }
@@ -329,7 +330,7 @@ pub fn pulse_width_problem(job: &Job, s: &GalvoSettings) -> Option<String> {
     let burns = job.moves.iter().filter(|m| m.power > 0.0);
     let (with, without) = burns.fold((false, false), |(w, wo), m| (w || m.pulse_width.is_some(), wo || m.pulse_width.is_none()));
     (s.source == Source::Fiber && s.pulse_width.is_none() && with && without).then(|| {
-        "Some shapes in this job have their own pulse width and others don't. Set the laser's pulse width in Settings → Laser (galvo), so the others burn at a known one, or burn the test on its own.".to_string()
+        tr("Some shapes in this job have their own pulse width and others don't. Set the laser's pulse width in Settings → Laser (galvo), so the others burn at a known one, or burn the test on its own.").to_string()
     })
 }
 
@@ -405,7 +406,7 @@ pub fn list_packets(entries: &[[u16; 6]]) -> Vec<Vec<u8>> {
 /// size (mm) it was made for.
 pub fn read_cor(bytes: &[u8]) -> Result<(Vec<(u16, u16)>, f64), String> {
     if bytes.len() < 0x16 + 16 {
-        return Err("too short to be a correction file".into());
+        return Err(tr("too short to be a correction file").into());
     }
     let label: Vec<u16> = bytes[..0x16].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
     let label = String::from_utf16_lossy(&label);
@@ -415,7 +416,7 @@ pub fn read_cor(bytes: &[u8]) -> Result<(Vec<(u16, u16)>, f64), String> {
         let scale_at = 0x16 + 2 + 43 * 8;
         let data_at = 0x16 + 0x1FA;
         if bytes.len() < data_at + 65 * 65 * 16 {
-            return Err("the correction file is cut short".into());
+            return Err(tr("the correction file is cut short").into());
         }
         let scale = f64::from_le_bytes(bytes[scale_at..scale_at + 8].try_into().unwrap());
         for i in 0..65 * 65 {
@@ -429,7 +430,7 @@ pub fn read_cor(bytes: &[u8]) -> Result<(Vec<(u16, u16)>, f64), String> {
         let scale_at = 0x16 + 6;
         let data_at = 0x16 + 0xE;
         if bytes.len() < data_at + 65 * 65 * 8 {
-            return Err("the correction file is cut short".into());
+            return Err(tr("the correction file is cut short").into());
         }
         let scale = f64::from_le_bytes(bytes[scale_at..scale_at + 8].try_into().unwrap());
         for i in 0..65 * 65 {
@@ -465,20 +466,20 @@ pub mod usb {
                 .wait()
                 .map_err(|e| e.to_string())?
                 .find(|d| d.vendor_id() == VENDOR_ID && d.product_id() == PRODUCT_ID)
-                .ok_or("No galvo controller (JCZ/LMC board, USB 9588:9899) found. Check the USB cable and that the laser is on.")?;
-            let hint = if cfg!(target_os = "windows") { " (on Windows, install the WinUSB driver for it with Zadig, see Help → Devices)" } else if cfg!(target_os = "linux") { " (on Linux, allow your user to use it, see Help → Devices)" } else { "" };
-            let dev = info.open().wait().map_err(|e| format!("can't open the galvo board: {e}{hint}"))?;
+                .ok_or(tr("No galvo controller (JCZ/LMC board, USB 9588:9899) found. Check the USB cable and that the laser is on."))?;
+            let hint = if cfg!(target_os = "windows") { tr(" (on Windows, install the WinUSB driver for it with Zadig, see Help → Devices)") } else if cfg!(target_os = "linux") { tr(" (on Linux, allow your user to use it, see Help → Devices)") } else { "" };
+            let dev = info.open().wait().map_err(|e| tf!("can't open the galvo board: {e}{hint}", e = e, hint = hint))?;
             #[cfg(target_os = "linux")]
-            let iface = dev.detach_and_claim_interface(0).wait().map_err(|e| format!("can't claim the galvo board: {e}{hint}"))?;
+            let iface = dev.detach_and_claim_interface(0).wait().map_err(|e| tf!("can't claim the galvo board: {e}{hint}", e = e, hint = hint))?;
             #[cfg(not(target_os = "linux"))]
-            let iface = dev.claim_interface(0).wait().map_err(|e| format!("can't claim the galvo board: {e}{hint}"))?;
+            let iface = dev.claim_interface(0).wait().map_err(|e| tf!("can't claim the galvo board: {e}{hint}", e = e, hint = hint))?;
             let out = iface.endpoint::<Bulk, Out>(EP_OUT).map_err(|e| e.to_string())?;
             let inp = iface.endpoint::<Bulk, In>(EP_IN).map_err(|e| e.to_string())?;
             Ok(Board { out, inp })
         }
 
         fn write(&mut self, bytes: &[u8]) -> Result<(), String> {
-            self.out.transfer_blocking(bytes.to_vec().into(), TIMEOUT).status.map_err(|e| format!("USB write failed: {e}"))
+            self.out.transfer_blocking(bytes.to_vec().into(), TIMEOUT).status.map_err(|e| tf!("USB write failed: {e}", e = e))
         }
 
         /// A single command; with `read`, the board's four-word answer.
@@ -493,7 +494,7 @@ pub mod usb {
             }
             let buf = self.inp.allocate(8);
             let r = self.inp.transfer_blocking(buf, TIMEOUT);
-            r.status.map_err(|e| format!("USB read failed: {e}"))?;
+            r.status.map_err(|e| tf!("USB read failed: {e}", e = e))?;
             let b = &r.buffer[..r.actual_len.min(8)];
             let w = |i: usize| b.get(i * 2..i * 2 + 2).map(|s| u16::from_le_bytes([s[0], s[1]])).unwrap_or(0);
             Ok([w(0), w(1), w(2), w(3)])
@@ -518,10 +519,10 @@ pub mod usb {
                     return Ok(());
                 }
                 if stop.load(Ordering::Relaxed) {
-                    return Err("stopped".into());
+                    return Err("stopped".into()); // recognized below, so not translated
                 }
                 if t.elapsed() > limit {
-                    return Err("the galvo board didn't respond in time".into());
+                    return Err(tr("the galvo board didn't respond in time").into());
                 }
                 std::thread::sleep(Duration::from_millis(10));
             }
@@ -532,7 +533,7 @@ pub mod usb {
             self.c(GET_SERIAL_NO, &[])?;
             self.c(GET_VERSION, &[])?;
             self.c(RESET, &[])?;
-            let cor = if s.cor_file.trim().is_empty() { None } else { Some(std::fs::read(s.cor_file.trim()).map_err(|e| format!("can't read the correction file: {e}")).and_then(|b| read_cor(&b))?) };
+            let cor = if s.cor_file.trim().is_empty() { None } else { Some(std::fs::read(s.cor_file.trim()).map_err(|e| tf!("can't read the correction file: {e}", e = e)).and_then(|b| read_cor(&b))?) };
             match cor {
                 Some((table, _)) => {
                     self.c(WRITE_COR_TABLE, &[1])?;
@@ -629,7 +630,7 @@ pub mod usb {
                 Ok(done)
             });
             let out = match out {
-                Err(e) if e == "stopped" => Err("Stopped".to_string()),
+                Err(e) if e == "stopped" => Err(tr("Stopped").to_string()),
                 o => o,
             };
             *rr.result.lock().unwrap() = Some(out);
@@ -644,7 +645,7 @@ pub mod usb {
         std::thread::spawn(move || {
             let out = Board::open().map(|mut b| {
                 b.abort();
-                "Galvo stopped".to_string()
+                tr("Galvo stopped").to_string()
             });
             *rr.result.lock().unwrap() = Some(out);
         });

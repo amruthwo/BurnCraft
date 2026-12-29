@@ -4,6 +4,7 @@
 //! SVG measures in pixels at 96 per inch and its Y runs down; BurnCraft uses mm with Y up. On the way in, the
 //! page's top-left corner goes to the bed's top-left; on the way out, the given frame becomes the page.
 
+use crate::lang::{tr, tf};
 use crate::geom::*;
 use crate::model::*;
 
@@ -38,7 +39,7 @@ pub fn import(data: &[u8], page_top: f64) -> Result<Imported, String> {
         }
         usvg::Tree::from_str(&text.replacen("<svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"", 1), &opt).map_err(|e| e.to_string())
     });
-    let tree = tree.map_err(|e| format!("This SVG can't be read: {e}"))?;
+    let tree = tree.map_err(|e| tf!("This SVG can't be read: {e}", e = e))?;
     // text is left out (it needs fonts to become outlines): count it in the file to say so
     let src = String::from_utf8_lossy(data);
     let skipped_text = src.match_indices("<text").filter(|(i, _)| src[i + 5..].starts_with(|c: char| c == '>' || c.is_whitespace())).count();
@@ -97,7 +98,7 @@ pub fn import(data: &[u8], page_top: f64) -> Result<Imported, String> {
     });
     out.paths = by_colour.into_iter().filter(|(_, pd)| !pd.prims.is_empty()).map(|(c, pd)| (pd, c)).collect();
     if out.paths.is_empty() && out.images.is_empty() {
-        return Err(if out.skipped_text > 0 { "This SVG only has text. Convert the text to paths (outlines) in your drawing program and save it again.".into() } else { "This SVG has no shapes BurnCraft can use.".into() });
+        return Err(if out.skipped_text > 0 { tr("This SVG only has text. Convert the text to paths (outlines) in your drawing program and save it again.").into() } else { tr("This SVG has no shapes BurnCraft can use.").into() });
     }
     Ok(out)
 }

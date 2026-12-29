@@ -1,6 +1,7 @@
 //! Photoshop-style image selections on bitmaps: magic wand and (magnetic) lasso, combined with
 //! New / Add / Subtract, then turned into vector outlines.
 
+use crate::lang::tr;
 use crate::geom::*;
 use crate::imaging::{trace_pixels, TraceParams};
 
@@ -16,9 +17,9 @@ impl SelMode {
     pub const ALL: [SelMode; 3] = [SelMode::New, SelMode::Add, SelMode::Subtract];
     pub fn label(self) -> &'static str {
         match self {
-            SelMode::New => "New",
-            SelMode::Add => "Add",
-            SelMode::Subtract => "Subtract",
+            SelMode::New => tr("New"),
+            SelMode::Add => tr("Add"),
+            SelMode::Subtract => tr("Subtract"),
         }
     }
 }

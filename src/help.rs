@@ -1,6 +1,7 @@
 //! The Help window: topics written in simple Markdown (help/*.md, built into the program),
 //! plus a live list of the keyboard shortcuts as they are set right now.
 
+use crate::lang::tr;
 use crate::actions::Action;
 use crate::app::App;
 use crate::theme::{self, ACCENT};
@@ -27,7 +28,7 @@ pub fn title(text: &str) -> &str {
 
 fn topic_title(i: usize) -> &'static str {
     if i == SHORTCUTS_TOPIC {
-        "Keyboard shortcuts"
+        tr("Keyboard shortcuts")
     } else {
         title(TOPICS[i])
     }
@@ -35,7 +36,7 @@ fn topic_title(i: usize) -> &'static str {
 
 /// The shortcut list as Markdown, using the keys currently set.
 fn shortcuts_text(app: &App) -> String {
-    let mut out = String::from("# Keyboard shortcuts\n\nThese are your current keys. Change them in Keyboard Shortcuts (View tab).\n");
+    let mut out = String::from(tr("# Keyboard shortcuts\n\nThese are your current keys. Change them in Keyboard Shortcuts (View tab).\n"));
     let mut groups: Vec<&str> = Vec::new();
     for a in Action::ALL {
         if !groups.contains(&a.group()) {
@@ -162,15 +163,15 @@ pub fn window(ctx: &Context, app: &mut App) {
     }
     let mut open = true;
     let mut tour = false;
-    egui::Window::new("Help").open(&mut open).default_size(vec2(780.0, 560.0)).min_width(480.0).max_height(crate::dialogs::fit_h(ctx)).max_width(crate::dialogs::fit_w(ctx)).resizable(true).collapsible(false).show(ctx, |ui| {
+    egui::Window::new(tr("Help")).open(&mut open).default_size(vec2(780.0, 560.0)).min_width(480.0).max_height(crate::dialogs::fit_h(ctx)).max_width(crate::dialogs::fit_w(ctx)).resizable(true).collapsible(false).show(ctx, |ui| {
         let col = theme::colors(ui.visuals().dark_mode);
         ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut app.help_search).hint_text("Search help").desired_width(220.0));
-            if !app.help_search.is_empty() && ui.small_button("Clear").clicked() {
+            ui.add(egui::TextEdit::singleline(&mut app.help_search).hint_text(tr("Search help")).desired_width(220.0));
+            if !app.help_search.is_empty() && ui.small_button(tr("Clear")).clicked() {
                 app.help_search.clear();
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                tour = ui.button("Welcome Tour").on_hover_text("Walk through the window step by step").clicked();
+                tour = ui.button(tr("Welcome Tour")).on_hover_text(tr("Walk through the window step by step")).clicked();
             });
         });
         ui.separator();
@@ -183,7 +184,7 @@ pub fn window(ctx: &Context, app: &mut App) {
             ui.vertical(|ui| {
                 ui.set_width(200.0);
                 if shown.is_empty() {
-                    ui.label(RichText::new("Nothing matches").color(col.weak));
+                    ui.label(RichText::new(tr("Nothing matches")).color(col.weak));
                 }
                 for &i in &shown {
                     let sel = app.help_topic == i;

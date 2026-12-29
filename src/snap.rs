@@ -4,6 +4,7 @@
 //!
 //! Distances and penalties below are in screen pixels.
 
+use crate::lang::tr;
 use crate::geom::*;
 
 /// Object snap distance in screen pixels.
@@ -37,14 +38,14 @@ pub enum PointKind {
 impl PointKind {
     pub fn label(self) -> &'static str {
         match self {
-            PointKind::Endpoint => "Endpoint",
-            PointKind::Midpoint => "Midpoint",
-            PointKind::Center => "Center",
-            PointKind::Quadrant => "Quadrant",
+            PointKind::Endpoint => tr("Endpoint"),
+            PointKind::Midpoint => tr("Midpoint"),
+            PointKind::Center => tr("Center"),
+            PointKind::Quadrant => tr("Quadrant"),
             PointKind::Diagonal => "45°",
-            PointKind::Intersection => "Intersection",
-            PointKind::OnPath => "On path",
-            PointKind::Grid => "Grid",
+            PointKind::Intersection => tr("Intersection"),
+            PointKind::OnPath => tr("On path"),
+            PointKind::Grid => tr("Grid"),
         }
     }
 }

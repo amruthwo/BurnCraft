@@ -9,10 +9,10 @@ macro_rules! actions {
         impl Action {
             pub const ALL: &'static [Action] = &[$(Action::$id),*];
             pub fn id(self) -> &'static str { match self { $(Action::$id => stringify!($id)),* } }
-            pub fn label(self) -> &'static str { match self { $(Action::$id => $label),* } }
+            pub fn label(self) -> &'static str { match self { $(Action::$id => crate::lang::tr($label)),* } }
             pub fn icon(self) -> Icon { match self { $(Action::$id => Icon::$icon),* } }
-            pub fn group(self) -> &'static str { match self { $(Action::$id => $group),* } }
-            pub fn tip(self) -> &'static str { match self { $(Action::$id => $tip),* } }
+            pub fn group(self) -> &'static str { match self { $(Action::$id => crate::lang::tr($group)),* } }
+            pub fn tip(self) -> &'static str { match self { $(Action::$id => crate::lang::tr($tip)),* } }
             /// LightBurn-style default shortcuts (as shown in LightBurn's menus).
             pub fn default_lightburn(self) -> &'static [&'static str] { match self { $(Action::$id => &[$($lb),*]),* } }
             /// CAD-style (Fusion 360 / Onshape / SolidWorks) single-letter shortcuts.

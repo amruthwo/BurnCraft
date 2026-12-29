@@ -8,6 +8,7 @@
 //! by the spacing, so no two outlines come closer than that. Several orders are tried within the time limit and
 //! the best layout is kept. Written for BurnCraft (GPL-3.0-or-later); no other nesting code was used.
 
+use crate::lang::tr;
 use crate::geom::*;
 use crate::model::{Document, Shape};
 use serde::{Deserialize, Serialize};
@@ -504,18 +505,18 @@ pub fn prepare(doc: &Document, sel: &[usize], bed_w: f64, bed_h: f64, settings: 
     let sheet = match settings.sheet {
         SheetChoice::WorkArea => vec![vec![p2(0.0, 0.0), p2(bed_w, 0.0), p2(bed_w, bed_h), p2(0.0, bed_h), p2(0.0, 0.0)]],
         SheetChoice::LastSelected => {
-            let last = sel.pop().ok_or("Select the parts, then the sheet shape last.")?;
+            let last = sel.pop().ok_or(tr("Select the parts, then the sheet shape last."))?;
             let s: &Shape = &doc.shapes[last];
             let rings: Vec<Vec<P2>> = s.world_outline(0.1).into_iter().filter(|l| is_closed(l)).collect();
             if rings.is_empty() {
-                return Err("The last selected shape isn't closed, so it can't be the sheet.".into());
+                return Err(tr("The last selected shape isn't closed, so it can't be the sheet.").into());
             }
             rings
         }
     };
     let parts: Vec<(usize, Vec<Vec<P2>>)> = sel.iter().map(|&i| (i, doc.shapes[i].world_outline(0.1))).filter(|(_, l)| l.iter().any(|x| x.len() >= 2)).collect();
     if parts.is_empty() {
-        return Err("Select the shapes to nest first.".into());
+        return Err(tr("Select the shapes to nest first.").into());
     }
     Ok(Job { parts, sheet, settings: settings.clone() })
 }
