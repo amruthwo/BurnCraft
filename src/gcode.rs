@@ -281,8 +281,49 @@ impl Macro {
     }
 }
 
+/// The laser module on a Snapmaker 2.0. Some need a command of their own at the start of a job.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum SnapModule {
+    /// 1.6 W, 10 W, or not chosen: nothing extra is sent.
+    #[default]
+    Plain,
+    W20,
+    W40,
+    /// 40 W with only one of its two diode branches on.
+    W40Half,
+    /// 2 W infrared.
+    Ir2,
+}
+
+impl SnapModule {
+    pub const ALL: [SnapModule; 5] = [SnapModule::Plain, SnapModule::W20, SnapModule::W40, SnapModule::W40Half, SnapModule::Ir2];
+    pub fn label(self) -> &'static str {
+        match self {
+            SnapModule::Plain => tr("1.6 W or 10 W"),
+            SnapModule::W20 => tr("20 W"),
+            SnapModule::W40 => tr("40 W, full power"),
+            SnapModule::W40Half => tr("40 W, half power (finer line)"),
+            SnapModule::Ir2 => tr("2 W infrared"),
+        }
+    }
+    /// The commands Luban writes for this module.
+    fn header(self) -> &'static str {
+        match self {
+            SnapModule::W40 => "M2000 L23 P1\n",
+            SnapModule::W40Half => "M2000 L23 P0\n",
+            // out of standby
+            SnapModule::Ir2 => "M2000 L30 P0\n",
+            _ => "",
+        }
+    }
+    pub fn has_crosshair(self) -> bool {
+        self != SnapModule::Plain
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Device {
+    pub snap_module: SnapModule,
     /// The head (or bed) moves up and down under the controller's command: show Z buttons.
     pub has_z: bool,
     /// Laser-panel macro buttons for this machine.
@@ -317,7 +358,7 @@ pub struct Device {
 
 impl Default for Device {
     fn default() -> Self {
-        Device { has_z: false, macros: Vec::new(), controller: Controller::Grbl, ip: String::new(), opt: CutOptimize::default(), name: "GRBL laser".into(), width: LBDEV_DEFAULT_WIDTH, height: LBDEV_DEFAULT_HEIGHT, origin: [0, 0], s_max: 1000.0, rapid_speed: 100.0, baud: 115200, buffered: true, port: String::new(), dynamic_power: true, board: "M2".into(), galvo: Default::default(), r1: Default::default(), rotary: Default::default() }
+        Device { snap_module: SnapModule::Plain, has_z: false, macros: Vec::new(), controller: Controller::Grbl, ip: String::new(), opt: CutOptimize::default(), name: "GRBL laser".into(), width: LBDEV_DEFAULT_WIDTH, height: LBDEV_DEFAULT_HEIGHT, origin: [0, 0], s_max: 1000.0, rapid_speed: 100.0, baud: 115200, buffered: true, port: String::new(), dynamic_power: true, board: "M2".into(), galvo: Default::default(), r1: Default::default(), rotary: Default::default() }
     }
 }
 
@@ -668,6 +709,9 @@ fn build_job_english(doc: &Document, dev: &Device, only: Option<&[usize]>, place
     }
     em.out.push_str(&format!("; Controller: {}\n", crate::lang::english(|| dev.controller.label())));
     em.out.push_str(dev.controller.header());
+    if dev.controller == Controller::Snapmaker2 {
+        em.out.push_str(dev.snap_module.header());
+    }
     for l in &place.before {
         em.out.push_str(l);
         em.out.push('\n');
@@ -2104,6 +2148,23 @@ mod offset_fill_and_rest_tests {
             }
         }
         assert!(rest_of("G91\nG0 X1 Y1\nG1 X2 Y1 S5\n", 0).is_none());
+    }
+
+    #[test]
+    fn a_snapmaker_job_sets_its_modules_power_mode_first() {
+        let d = doc(vec![(ShapeKind::Rect { w: 20.0, h: 10.0, cr: 0.0 }, p2(40.0, 40.0), 0)]);
+        for (m, line) in [(SnapModule::Plain, None), (SnapModule::W20, None), (SnapModule::W40, Some("M2000 L23 P1")), (SnapModule::W40Half, Some("M2000 L23 P0")), (SnapModule::Ir2, Some("M2000 L30 P0"))] {
+            let dev = Device { controller: Controller::Snapmaker2, snap_module: m, ..Device::default() };
+            let g = build_job(&d, &dev, None).gcode;
+            assert_eq!(g.lines().find(|l| l.starts_with("M2000")), line);
+            if let Some(line) = line {
+                assert!(g.find(line).unwrap() < g.find("M3 S0").unwrap());
+                // and again when the job goes on part-way
+                assert!(rest_of(&g, 2).unwrap().0.contains(line));
+            }
+            let grbl = Device { controller: Controller::Grbl, ..dev };
+            assert!(!build_job(&d, &grbl, None).gcode.contains("M2000"));
+        }
     }
 
     #[test]

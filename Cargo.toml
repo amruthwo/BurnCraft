@@ -44,6 +44,8 @@ eframe = { version = "0.37", default-features = false, features = ["glow", "defa
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 serialport = { version = "4.10", default-features = false }
 ureq = { version = "3", features = ["json"] }
+# The AI key goes in the system's password store.
+keyring = { version = "3.6.3", default-features = false, features = ["async-secret-service", "async-io", "crypto-rust", "windows-native", "apple-native"] }
 # Update checker: verifies downloads against GitHub's SHA-256.
 sha2 = "0.10"
 
@@ -55,6 +57,10 @@ nusb = "0.2"
 # Linux: USB cameras through V4L2. Unix systems: the local date (Colony tiles).
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# USB cameras (on Linux: V4L2, in camera.rs).
+[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
+nokhwa = { version = "0.10.11", default-features = false, features = ["input-msmf", "input-avfoundation"] }
 
 # Linux and FreeBSD: asks the system to stay awake during a job (the version keyring uses too).
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]

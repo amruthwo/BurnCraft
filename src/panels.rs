@@ -1183,6 +1183,17 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
     if app.settings.device.has_z {
         z_buttons(ui, app);
     }
+    if app.settings.device.controller == crate::gcode::Controller::Snapmaker2 && app.settings.device.snap_module.has_crosshair() {
+        ui.horizontal(|ui| {
+            ui.label(tr("Crosshair"));
+            let can = app.laser.connected && !app.job_running();
+            for (label, on) in [(tr("On"), 1), (tr("Off"), 0)] {
+                if ui.add_enabled(can, egui::Button::new(label)).on_hover_text(tr("The module's red cross. It can be a little beside the place where the laser burns.")).clicked() {
+                    app.laser.send(crate::laser::Cmd::Send(vec![format!("M2002 T3 P{on}")]));
+                }
+            }
+        });
+    }
     job_start(ui, app);
     // Frame (nothing burns) kept apart from the controls that fire the laser
     ui.horizontal(|ui| {

@@ -141,6 +141,7 @@ jobs:
             <key>LSMinimumSystemVersion</key><string>11.0</string>
             <key>LSApplicationCategoryType</key><string>public.app-category.graphics-design</string>
             <key>NSHighResolutionCapable</key><true/>
+            <key>NSCameraUsageDescription</key><string>BurnCraft shows your camera's picture of the laser bed, so you can place designs on the material.</string>
             <key>CFBundleDocumentTypes</key><array><dict>
               <key>CFBundleTypeName</key><string>BurnCraft project</string>
               <key>LSItemContentTypes</key><array><string>org.burncraft.project</string></array>

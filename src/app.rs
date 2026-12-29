@@ -379,6 +379,11 @@ pub struct App {
     /// A job or command being sent to a K40 over USB.
     #[cfg(usb_lasers)]
     pub usb_job: Option<crate::k40::usb::Running>,
+    /// The USB cameras to choose from, once the camera window has asked for them.
+    pub cameras: Option<crate::camera::Cameras>,
+    /// The AI key being typed, and one on its way to the password store.
+    pub key_draft: String,
+    pub key_saving: Option<crate::secrets::Saving>,
     /// The camera reading pictures in the background.
     #[cfg(not(target_arch = "wasm32"))]
     pub camera: Option<crate::camera::Capture>,
@@ -578,6 +583,9 @@ impl App {
             offset_opts: Default::default(),
             win_vartext: false,
             win_camera: false,
+            cameras: None,
+            key_draft: String::new(),
+            key_saving: None,
             #[cfg(usb_lasers)]
             usb_job: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -1535,6 +1543,51 @@ impl App {
         }
         let (sent, total) = self.laser.progress;
         self.net_job.as_ref().is_some_and(|r| !r.over()) || (self.laser.connected && (self.job_started.is_some() || sent < total))
+    }
+
+    /// Put the AI key in the system's password store (empty: forget it). In the browser it stays with the
+    /// other settings.
+    pub fn save_ai_key(&mut self, key: String, ctx: Option<egui::Context>) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.key_saving = Some(crate::secrets::Saving::start(key, ctx));
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = ctx;
+            self.settings.ai.api_key = key;
+        }
+    }
+
+    /// Every frame: is the AI key where it should be?
+    pub fn watch_ai_key(&mut self, ctx: &egui::Context, now: f64) {
+        let ai = &mut self.settings.ai;
+        let Some(s) = &self.key_saving else {
+            // a key from before 0.2.0, or one written into the settings file by hand
+            if cfg!(not(target_arch = "wasm32")) && !ai.api_key.is_empty() && !ai.key_in_file {
+                let k = ai.api_key.clone();
+                self.save_ai_key(k, Some(ctx.clone()));
+            }
+            return;
+        };
+        let Some(r) = s.result() else { return };
+        let key = self.key_saving.take().map(|s| s.key).unwrap_or_default();
+        match r {
+            Ok(()) => (ai.key_stored, ai.key_in_file, ai.api_key) = (!key.is_empty(), false, String::new()),
+            Err(e) if key.is_empty() => {
+                // it couldn't be taken out, but it won't be used any more
+                (ai.key_stored, ai.key_in_file, ai.api_key) = (false, false, String::new());
+                self.error(tf!("BurnCraft no longer uses the key, but couldn't remove it from the password store ({e}).", e = e), now);
+            }
+            Err(e) => {
+                let told = ai.key_in_file;
+                (ai.key_stored, ai.key_in_file, ai.api_key) = (false, true, key);
+                if !told {
+                    self.error(tf!("This computer's password store can't be used ({e}). The API key is in BurnCraft's settings file instead, where other programs can read it.", e = e), now);
+                }
+            }
+        }
+        let _ = self.settings.save();
     }
 
     /// Show where the interrupted job stopped, in the preview.

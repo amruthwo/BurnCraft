@@ -659,6 +659,15 @@ fn settings(ctx: &Context, app: &mut App) {
             if d.controller.family() != crate::gcode::Family::GCode {
                 return;
             }
+            if d.controller == crate::gcode::Controller::Snapmaker2 {
+                ui.label(tr("Laser module"));
+                egui::ComboBox::from_id_salt("snap_module").selected_text(d.snap_module.label()).width(260.0).show_ui(ui, |ui| {
+                    for m in crate::gcode::SnapModule::ALL {
+                        save |= ui.selectable_value(&mut d.snap_module, m, m.label()).changed();
+                    }
+                });
+                ui.end_row();
+            }
             ui.label(tr("Max S value"));
             save |= ui.add(crate::settings::num(&mut d.s_max).range(1.0..=100000.0)).on_hover_text(tr("GRBL $30 — usually 1000; Marlin 255")).changed();
             ui.end_row();
@@ -864,11 +873,36 @@ fn trace(ctx: &Context, app: &mut App) {
     }
 }
 
+/// The AI key: entered once, then only shown as saved. Returns a new key to save (empty: forget it).
+fn key_field(ui: &mut egui::Ui, ai: &crate::settings::AiConfig, draft: &mut String, saving: bool, hint: &str) -> Option<String> {
+    let mut out = None;
+    ui.horizontal(|ui| {
+        if saving {
+            ui.spinner();
+            ui.label(tr("Saving…"));
+        } else if ai.key_stored || !ai.api_key.is_empty() {
+            ui.label(tr("Saved"));
+            if ui.button(tr("Forget it")).on_hover_text(tr("Removes the key from this computer")).clicked() {
+                out = Some(String::new());
+            }
+        } else {
+            let r = ui.add(egui::TextEdit::singleline(draft).password(true).hint_text(hint));
+            let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if (ui.add_enabled(!draft.trim().is_empty(), egui::Button::new(tr("Save"))).clicked() || enter) && !draft.trim().is_empty() {
+                out = Some(std::mem::take(draft).trim().to_string());
+            }
+        }
+    });
+    out
+}
+
 /// AI provider settings, shared by Settings and the AI Outline window. Returns true if anything changed.
 pub fn ai_settings_ui(ui: &mut egui::Ui, app: &mut App) -> bool {
     use crate::settings::AiProvider;
     let mut changed = false;
     ui.label(RichText::new(tr("Optional. The built-in tracers are open source and work offline; an AI tool can help with photos where a brightness trace isn't enough.")).size(11.5));
+    let mut new_key = None;
+    let saving = app.key_saving.is_some();
     let ai = &mut app.settings.ai;
     egui::ComboBox::from_id_salt("ai_provider").selected_text(ai.provider.label()).width(320.0).show_ui(ui, |ui| {
         for p in AiProvider::ALL {
@@ -879,7 +913,7 @@ pub fn ai_settings_ui(ui: &mut egui::Ui, app: &mut App) -> bool {
         match ai.provider {
             AiProvider::Anthropic => {
                 ui.label(tr("API key"));
-                changed |= ui.add(egui::TextEdit::singleline(&mut ai.api_key).password(true).hint_text(tr("leave empty to use ANTHROPIC_API_KEY"))).changed();
+                new_key = key_field(ui, ai, &mut app.key_draft, saving, tr("leave empty to use ANTHROPIC_API_KEY"));
                 ui.end_row();
                 ui.label(tr("Model"));
                 changed |= ui.add(egui::TextEdit::singleline(&mut ai.anthropic_model).hint_text(tr("claude-opus-5-5"))).changed();
@@ -893,7 +927,7 @@ pub fn ai_settings_ui(ui: &mut egui::Ui, app: &mut App) -> bool {
                 changed |= ui.add(egui::TextEdit::singleline(&mut ai.openai_model).hint_text(tr("e.g. gpt-5, llava, qwen2.5-vl"))).changed();
                 ui.end_row();
                 ui.label(tr("API key"));
-                changed |= ui.add(egui::TextEdit::singleline(&mut ai.api_key).password(true).hint_text(tr("not needed for local servers"))).changed();
+                new_key = key_field(ui, ai, &mut app.key_draft, saving, tr("not needed for local servers"));
                 ui.end_row();
             }
             AiProvider::Mcp => {
@@ -910,7 +944,13 @@ pub fn ai_settings_ui(ui: &mut egui::Ui, app: &mut App) -> bool {
             }
         }
     });
-    if app.settings.ai.provider != AiProvider::Mcp && !app.settings.ai.api_key.is_empty() {
+    if let Some(k) = new_key {
+        app.save_ai_key(k, Some(ui.ctx().clone()));
+        changed = true;
+    }
+    if app.settings.ai.provider != AiProvider::Mcp && app.settings.ai.key_stored {
+        ui.label(RichText::new(tr("The key is in this computer's password store.")).size(10.5));
+    } else if app.settings.ai.provider != AiProvider::Mcp && !app.settings.ai.api_key.is_empty() {
         ui.label(RichText::new(tr("The key is saved in your BurnCraft settings file on this computer.")).size(10.5));
     }
     ui.label(RichText::new(tr("BurnCraft is also an MCP server: run “burncraft --mcp” so an assistant can trace images and add outlines to projects.")).size(10.5));
@@ -1936,10 +1976,25 @@ fn camera(ctx: &Context, app: &mut App) {
         ui.horizontal_wrapped(|ui| {
             ui.label(tr("Source"));
             #[cfg(not(target_arch = "wasm32"))]
-            for dev in crate::camera::usb_cameras() {
-                let src = format!("usb:{dev}");
-                if ui.selectable_label(app.settings.camera.source == src, &dev).on_hover_text(tr("USB camera")).clicked() {
-                    start = Some(src);
+            {
+                match app.cameras.get_or_insert_with(|| crate::camera::Cameras::look(ui.ctx().clone())).found() {
+                    None => {
+                        ui.spinner();
+                    }
+                    Some(Ok(l)) => {
+                        for dev in l {
+                            let src = format!("usb:{dev}");
+                            if ui.selectable_label(app.settings.camera.source == src, &dev).on_hover_text(tr("USB camera")).clicked() {
+                                start = Some(src);
+                            }
+                        }
+                    }
+                    Some(Err(e)) => {
+                        ui.label(RichText::new(e).color(Color32::from_rgb(235, 90, 80)));
+                    }
+                }
+                if ui.button("⟳").on_hover_text(tr("Look for cameras again")).clicked() {
+                    app.cameras = None;
                 }
             }
             if ui.button(tr("Photo…")).on_hover_text(tr("Use a photo of the bed (taken from where the camera would be)")).clicked() {

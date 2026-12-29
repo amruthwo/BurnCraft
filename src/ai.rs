@@ -30,12 +30,14 @@ pub fn prompt(instructions: &str, w: u32, h: u32) -> String {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn key_for(cfg: &AiConfig, env: &str) -> String {
-    if cfg.api_key.trim().is_empty() {
-        std::env::var(env).unwrap_or_default()
-    } else {
+fn key_for(cfg: &AiConfig, env: &str) -> Result<String, String> {
+    Ok(if !cfg.api_key.trim().is_empty() {
         cfg.api_key.trim().to_string()
-    }
+    } else if cfg.key_stored {
+        crate::secrets::ai_key().map_err(|e| tf!("Couldn't get the API key from this computer's password store ({e}). Unlock the store, or enter the key again in Settings → AI outlines.", e = e))?.trim().to_string()
+    } else {
+        std::env::var(env).unwrap_or_default()
+    })
 }
 
 /// Pull the first `{...}` JSON object (or SVG) out of a model's text reply.
@@ -60,7 +62,7 @@ fn agent() -> ureq::Agent {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn anthropic(cfg: &AiConfig, instructions: &str, png: &[u8], w: u32, h: u32) -> Result<Vec<Vec<P2>>, String> {
-    let key = key_for(cfg, "ANTHROPIC_API_KEY");
+    let key = key_for(cfg, "ANTHROPIC_API_KEY")?;
     if key.is_empty() {
         return Err(tr("Add your Anthropic API key in Settings → AI outlines (or set ANTHROPIC_API_KEY).").into());
     }
@@ -112,7 +114,7 @@ fn openai_compatible(cfg: &AiConfig, instructions: &str, png: &[u8], w: u32, h: 
     if base.is_empty() || cfg.openai_model.trim().is_empty() {
         return Err(tr("Set the server address and a vision model in Settings → AI outlines.").into());
     }
-    let key = key_for(cfg, "OPENAI_API_KEY");
+    let key = key_for(cfg, "OPENAI_API_KEY")?;
     let data_url = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png));
     let body = json!({
         "model": cfg.openai_model.trim(),

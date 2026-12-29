@@ -51,6 +51,7 @@ mod r1;
 mod ruida;
 mod ribbon;
 mod rotary;
+mod secrets;
 mod settings;
 mod shortcuts;
 mod sketch;
@@ -734,6 +735,7 @@ impl eframe::App for Root {
         app.laser.axes = app.gcode_axes();
         let news = app.laser.poll();
         app.watch_job(ctx.input(|i| i.time));
+        app.watch_ai_key(&ctx, ctx.input(|i| i.time));
         if news || app.laser.connected {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
