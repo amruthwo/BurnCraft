@@ -224,9 +224,13 @@ jobs:
             echo "::warning::Cargo.toml says $VERSION but the tag is $GITHUB_REF_NAME"
           fi
           bash .github/scripts/release-names.sh artifacts "$VERSION"
+      # the release's text comes from .github/release-notes/<tag>.md, if there is one
+      - name: Release notes
+        run: cp ".github/release-notes/$GITHUB_REF_NAME.md" release-notes.md || touch release-notes.md
       - uses: softprops/action-gh-release@v2
         with:
           files: artifacts/**/*
+          body_path: release-notes.md
           # GitHub doesn't call a pre-release "latest", so the update checker doesn't offer it to everyone
           prerelease: ${{ contains(github.ref_name, '-') }}
 
