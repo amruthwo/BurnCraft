@@ -329,6 +329,13 @@ pub struct App {
     pub job_started: Option<f64>,
     pub job_estimate: f64,
     pub job_finished_after: Option<f64>,
+    /// Why the laser stopped in the middle of a job, until the user has read it.
+    pub job_stopped: Option<String>,
+    /// Quitting while a job was running: when Stop was sent. BurnCraft closes once the laser has stopped.
+    pub quitting: Option<f64>,
+    /// Held during a job, so that the computer doesn't go to sleep.
+    #[cfg(not(target_arch = "wasm32"))]
+    awake: Option<crate::awake::Awake>,
     pub invert_bed: bool,
     /// All project tabs; the active one's slot is `None` (its data lives in the fields above).
     pub tabs: Vec<Option<DocTab>>,
@@ -535,6 +542,10 @@ impl App {
             job_started: None,
             job_estimate: 0.0,
             job_finished_after: None,
+            job_stopped: None,
+            quitting: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            awake: None,
             invert_bed: false,
             tabs: vec![None],
             active_tab: 0,
@@ -1503,6 +1514,52 @@ impl App {
         self.send_gcode(lines, now);
     }
 
+    pub fn connect_laser(&mut self) {
+        let d = &self.settings.device;
+        self.laser.send(Cmd::Connect { port: d.port.clone(), baud: d.baud, marlin: d.controller.is_marlin(), buffered: d.buffered && d.controller.is_buffered() });
+    }
+
+    /// Is a job (or a frame) under way that needs BurnCraft to keep sending? A job a Ruida or K40 already has
+    /// completely doesn't: the laser finishes it by itself.
+    pub fn job_running(&self) -> bool {
+        #[cfg(usb_lasers)]
+        if self.usb_job.as_ref().is_some_and(|r| r.result.lock().is_ok_and(|g| g.is_none())) {
+            return true;
+        }
+        let (sent, total) = self.laser.progress;
+        self.net_job.as_ref().is_some_and(|r| !r.over()) || (self.laser.connected && (self.job_started.is_some() || sent < total))
+    }
+
+    /// Every frame: has the job ended, well or badly? Keeps the computer awake until then.
+    pub fn watch_job(&mut self, now: f64) {
+        if let Some((why, during)) = self.laser.stopped.take() {
+            let started = !self.settings.device.controller.is_usb_laser() && self.job_started.take().is_some();
+            if during || started {
+                self.job_stopped = Some(why);
+            } else {
+                self.error(why, now);
+            }
+        }
+        if std::mem::take(&mut self.laser.origin_lost) {
+            self.error(tr("The laser forgot the origin you set, as it does after a stop or restart. Set it again before the next job."), now);
+        }
+        if let Some(t) = self.job_started.filter(|_| !self.settings.device.controller.is_usb_laser()) {
+            let (sent, total) = self.laser.progress;
+            if !self.laser.connected {
+                self.job_started = None;
+            } else if total > 0 && sent >= total && self.laser.state.starts_with("Idle") && now - t > 1.0 {
+                self.job_finished_after = Some(now - t);
+                self.job_started = None;
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        match (self.job_running(), self.awake.is_some()) {
+            (true, false) if self.screenshot.is_none() && !cfg!(test) => self.awake = Some(crate::awake::Awake::new()),
+            (false, true) => self.awake = None,
+            _ => {}
+        }
+    }
+
     /// Raise (+) or lower (-) the head. BurnCraft doesn't know how far it may go.
     pub fn jog_z(&mut self, dz: f64) {
         self.laser.send(Cmd::Send(z_lines(dz, self.settings.device.controller.is_marlin())));
@@ -2152,7 +2209,7 @@ impl App {
                     self.ports = Laser::ports();
                     self.toast(tr("Choose the laser's port in the Laser panel, then press Connect."), now);
                 } else {
-                    self.laser.send(Cmd::Connect { port: self.settings.device.port.clone(), baud: self.settings.device.baud, marlin: self.settings.device.controller.is_marlin() });
+                    self.connect_laser();
                 }
             }
             Action::LaserStart | Action::LaserFrame | Action::LaserHome | Action::LaserPause | Action::LaserStop if self.settings.device.controller == gcode::Controller::Ruida => self.ruida_action(a, now),
@@ -3023,6 +3080,44 @@ pub fn job_timing(app: &App, now: f64) -> Option<(f64, f64, f64, f64)> {
     let w = ((frac - 0.02) / 0.2).clamp(0.0, 1.0);
     let remaining = if by_pace.is_finite() { by_estimate * (1.0 - w) + by_pace * w } else { by_estimate };
     Some((app.job_estimate, elapsed, remaining.max(0.0), frac))
+}
+
+#[cfg(test)]
+mod job_end_tests {
+    use crate::laser::Event;
+
+    fn burning() -> super::App {
+        let mut app = super::App::new(crate::settings::Settings::default());
+        app.laser.apply(Event::Connected("test".into()));
+        app.job_started = Some(0.0);
+        app.laser.apply(Event::Progress { sent: 10, total: 10 });
+        app
+    }
+
+    #[test]
+    fn a_job_ends_when_the_laser_is_idle_whatever_tab_is_open() {
+        let mut app = burning();
+        app.laser.state = "Run".into();
+        app.watch_job(5.0);
+        assert!(app.job_running() && app.job_started.is_some());
+        app.laser.state = "Idle".into();
+        app.watch_job(9.0);
+        assert!(!app.job_running() && app.job_finished_after == Some(9.0));
+    }
+
+    #[test]
+    fn an_alarm_during_the_last_moves_is_a_stopped_job() {
+        let mut app = burning();
+        // everything was sent, so for the link it's no longer in a job
+        app.laser.apply(Event::Stopped { why: "ALARM:1".into(), during: false });
+        app.watch_job(5.0);
+        assert!(!app.job_running() && app.job_stopped.as_deref() == Some("ALARM:1") && app.job_finished_after.is_none());
+        // the same alarm with nothing going on is only a message
+        app.job_stopped = None;
+        app.laser.apply(Event::Stopped { why: "ALARM:9".into(), during: false });
+        app.watch_job(6.0);
+        assert!(app.job_stopped.is_none() && !app.toasts.is_empty());
+    }
 }
 
 #[cfg(test)]

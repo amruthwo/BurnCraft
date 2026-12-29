@@ -7,6 +7,8 @@ use crate::lang::{tr, tf};
 mod actions;
 mod app;
 mod autosave;
+#[cfg(not(target_arch = "wasm32"))]
+mod awake;
 mod barcode;
 mod calibrate;
 mod camera;
@@ -257,6 +259,7 @@ impl Root {
                     app.settings.device.controller = gcode::Controller::BambuR1;
                     app.confirm_untested = Some(actions::Action::ExportGcode);
                 }
+                "stopped" => app.job_stopped = Some(format!("{} {}", tr("The laser stopped the job. {why}").replace("{why}", ""), laser::explain_alarm("ALARM:1"))),
                 "galvo" => {
                     app.settings.device.controller = gcode::Controller::EzCad2;
                     app.win_settings = true;
@@ -651,7 +654,11 @@ impl eframe::App for Root {
             let now = ctx.input(|i| i.time);
             match r {
                 Ok(m) => app.toast(m, now),
-                Err(e) => app.error(tf!("Ruida: {e}", e = e), now),
+                Err(e) => {
+                    // the laser may still be running: stay open so this can be read
+                    app.quitting = None;
+                    app.error(tf!("Ruida: {e}", e = e), now)
+                }
             }
         } else if app.net_job.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(200));
@@ -714,7 +721,9 @@ impl eframe::App for Root {
         }
         // reported head positions are turned back into bed positions with the current Origin
         app.laser.axes = app.gcode_axes();
-        if app.laser.poll() || app.laser.connected {
+        let news = app.laser.poll();
+        app.watch_job(ctx.input(|i| i.time));
+        if news || app.laser.connected {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
         // text copied or cut in a text box: egui's own clipboard isn't built in (see clipboard_shortcuts in
@@ -724,15 +733,29 @@ impl eframe::App for Root {
             platform::clipboard_set_text(&t);
         }
         // ask before closing with unsaved work
-        if ctx.input(|i| i.viewport().close_requested()) && app.any_dirty() && app.screenshot.is_none() && !app.pending_quit {
-            let ok = matches!(
-                crate::platform::MessageDialog::new().set_title(tr("Quit BurnCraft?")).set_description(tr("You have unsaved changes. Quit anyway?")).set_buttons(crate::platform::MessageButtons::YesNo).show(),
-                crate::platform::MessageDialogResult::Yes
-            );
-            if ok {
-                app.pending_quit = true;
-            } else {
+        let ask = |text: &str| matches!(crate::platform::MessageDialog::new().set_title(tr("Quit BurnCraft?")).set_description(text).set_buttons(crate::platform::MessageButtons::YesNo).show(), crate::platform::MessageDialogResult::Yes);
+        if ctx.input(|i| i.viewport().close_requested()) && app.screenshot.is_none() && !app.pending_quit {
+            let running = app.job_running();
+            if app.quitting.is_some() {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            } else if running && !ask(tr("A job is still running. Stop the laser and quit?")) || app.any_dirty() && !ask(tr("You have unsaved changes. Quit anyway?")) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            } else if running {
+                // stop the laser first, and stay until it has
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                app.quitting = Some(ctx.input(|i| i.time));
+                app.run(actions::Action::LaserStop, &ctx);
+            } else {
+                app.pending_quit = true;
+            }
+        }
+        if let Some(t) = app.quitting {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            // the last commands need a moment to leave the computer
+            if ctx.input(|i| i.time) - t > 1.5 && !app.job_running() && app.net_job.is_none() {
+                app.quitting = None;
+                app.pending_quit = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
     }

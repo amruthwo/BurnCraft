@@ -31,6 +31,7 @@ pub fn all(ctx: &Context, app: &mut App, run: &mut Vec<Action>) {
     export(ctx, app);
     pdf_page(ctx, app);
     untested(ctx, app, run);
+    job_stopped(ctx, app);
     crate::matwin::all(ctx, app);
     toasts(ctx, app);
 }
@@ -68,6 +69,22 @@ fn untested(ctx: &Context, app: &mut App, run: &mut Vec<Action>) {
     }
     if go || cancel || !open {
         app.confirm_untested = None;
+    }
+}
+
+/// The laser stopped in the middle of a job: say so until the user has read it.
+fn job_stopped(ctx: &Context, app: &mut App) {
+    let Some(why) = app.job_stopped.clone() else { return };
+    let (mut open, mut ok) = (true, false);
+    egui::Window::new(tr("The job stopped")).open(&mut open).collapsible(false).resizable(false).max_width(fit_w(ctx)).default_width(430.0).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
+        ui.label(why);
+        ui.add_space(6.0);
+        ui.label(tr("Check that the beam is off before you reach into the laser."));
+        ui.add_space(8.0);
+        ok = ui.button(tr("OK")).clicked();
+    });
+    if ok || !open {
+        app.job_stopped = None;
     }
 }
 
@@ -641,6 +658,9 @@ fn settings(ctx: &Context, app: &mut App) {
             ui.end_row();
             ui.label(tr("Travel speed"));
             save |= ui.add(u.speed(&mut d.rapid_speed, 1.0, 2000.0, 1.0)).changed();
+            ui.end_row();
+            ui.label(tr("Sending"));
+            save |= ui.add_enabled(d.controller.is_buffered(), egui::Checkbox::new(&mut d.buffered, tr("Several lines at a time"))).on_hover_text(tr("Keeps the laser supplied, so engraving with many short moves is faster and smoother. Switch it off if jobs stop with errors that make no sense: some USB adapters lose characters. Takes effect the next time you connect.")).changed();
             ui.end_row();
             ui.label(tr("Z axis"));
             save |= ui.checkbox(&mut d.has_z, tr("The controller moves the head up and down")).on_hover_text(tr("Shows Z buttons in the Laser panel, to set the focus")).changed();

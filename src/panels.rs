@@ -1099,11 +1099,7 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
         #[cfg(not(target_arch = "wasm32"))]
         let can_connect = app.laser.connected || !dev.port.is_empty();
         if ui.add_enabled(can_connect, egui::Button::new(label)).clicked() {
-            if app.laser.connected {
-                app.laser.send(Cmd::Disconnect);
-            } else {
-                app.laser.send(Cmd::Connect { port: dev.port.clone(), baud: dev.baud, marlin: dev.controller.is_marlin() });
-            }
+            run.push(Action::LaserConnect);
         }
     });
     let state_color = if app.laser.connected { Color32::from_rgb(70, 200, 110) } else { col.weak };
@@ -1128,10 +1124,6 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
             ui.label(if done { tr("finishing…").to_string() } else { tf!("about {0}", 0 = fmt_time(remaining)) });
             ui.end_row();
         });
-        if done && app.laser.state.starts_with("Idle") {
-            app.job_finished_after = Some(elapsed);
-            app.job_started = None;
-        }
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
     } else if let Some(t) = app.job_finished_after {
         ui.label(RichText::new(tf!("Last job finished in {0}", 0 = fmt_time(t))).color(Color32::from_rgb(70, 200, 110)));

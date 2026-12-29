@@ -56,6 +56,10 @@ nusb = "0.2"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# Linux and FreeBSD: asks the system to stay awake during a job (the version keyring uses too).
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
+zbus = { version = "4", default-features = false, features = ["async-io"] }
+
 # Browser / PWA build (`trunk build --release`, see web/).
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # lopdf's random numbers come from the browser
@@ -64,7 +68,7 @@ js-sys = "0.3"
 sys-locale = { version = "0.3", features = ["js"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = ["Window", "Navigator", "Document", "HtmlCanvasElement", "Element", "HtmlElement", "HtmlInputElement", "HtmlAnchorElement", "FileList", "File", "Blob", "BlobPropertyBag", "Url", "Storage", "Serial", "SerialPort", "SerialPortInfo", "SerialOptions", "ReadableStream", "ReadableStreamDefaultReader", "WritableStream", "WritableStreamDefaultWriter", "WakeLock", "WakeLockType", "WakeLockSentinel", "VisibilityState"] }
+web-sys = { version = "0.3", features = ["Window", "Event", "Navigator", "Document", "HtmlCanvasElement", "Element", "HtmlElement", "HtmlInputElement", "HtmlAnchorElement", "FileList", "File", "Blob", "BlobPropertyBag", "Url", "Storage", "Serial", "SerialPort", "SerialPortInfo", "SerialOptions", "ReadableStream", "ReadableStreamDefaultReader", "WritableStream", "WritableStreamDefaultWriter", "WakeLock", "WakeLockType", "WakeLockSentinel", "VisibilityState"] }
 
 [profile.release]
 opt-level = 3

@@ -98,6 +98,10 @@ impl Controller {
     pub fn is_marlin(self) -> bool {
         matches!(self, Controller::Marlin | Controller::Snapmaker2)
     }
+    /// Counts the characters it can still take, as GRBL's own documentation describes for the fastest sending.
+    pub fn is_buffered(self) -> bool {
+        matches!(self, Controller::Grbl | Controller::GrblM3 | Controller::FluidNc)
+    }
     /// New in this version and never run on a real machine by us: BurnCraft asks once before the first job.
     pub fn untested(self) -> bool {
         matches!(self, Controller::Ruida | Controller::Marlin | Controller::Snapmaker2 | Controller::BambuR1)
@@ -297,6 +301,8 @@ pub struct Device {
     pub s_max: f64,
     pub rapid_speed: f64,
     pub baud: u32,
+    /// Send several lines at a time where the controller can take them (`Controller::is_buffered`).
+    pub buffered: bool,
     pub port: String,
     pub dynamic_power: bool,
     /// K40 controller board model ("M2", "M1", "M", "B2", "B1", "B", "A"); it sets the speed codes.
@@ -311,7 +317,7 @@ pub struct Device {
 
 impl Default for Device {
     fn default() -> Self {
-        Device { has_z: false, macros: Vec::new(), controller: Controller::Grbl, ip: String::new(), opt: CutOptimize::default(), name: "GRBL laser".into(), width: LBDEV_DEFAULT_WIDTH, height: LBDEV_DEFAULT_HEIGHT, origin: [0, 0], s_max: 1000.0, rapid_speed: 100.0, baud: 115200, port: String::new(), dynamic_power: true, board: "M2".into(), galvo: Default::default(), r1: Default::default(), rotary: Default::default() }
+        Device { has_z: false, macros: Vec::new(), controller: Controller::Grbl, ip: String::new(), opt: CutOptimize::default(), name: "GRBL laser".into(), width: LBDEV_DEFAULT_WIDTH, height: LBDEV_DEFAULT_HEIGHT, origin: [0, 0], s_max: 1000.0, rapid_speed: 100.0, baud: 115200, buffered: true, port: String::new(), dynamic_power: true, board: "M2".into(), galvo: Default::default(), r1: Default::default(), rotary: Default::default() }
     }
 }
 
