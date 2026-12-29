@@ -187,7 +187,7 @@ impl RibbonTab {
     pub const ALL: [RibbonTab; 7] = [RibbonTab::Home, RibbonTab::Sketch, RibbonTab::Modify, RibbonTab::Arrange, RibbonTab::Image, RibbonTab::Laser, RibbonTab::View];
     pub fn label(self) -> &'static str {
         match self {
-            RibbonTab::Home => tr("Home"),
+            RibbonTab::Home => tr("Home##tab"),
             RibbonTab::Sketch => tr("Sketch"),
             RibbonTab::Modify => tr("Modify"),
             RibbonTab::Arrange => tr("Arrange"),

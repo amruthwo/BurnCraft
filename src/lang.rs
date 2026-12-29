@@ -9,7 +9,13 @@ use std::collections::HashMap;
 use std::sync::RwLock;
 
 /// One language file: its code and contents.
-const FILES: &[(&str, &str)] = &[("nl", include_str!("../lang/nl.json"))];
+const FILES: &[(&str, &str)] = &[
+    ("de", include_str!("../lang/de.json")),
+    ("es", include_str!("../lang/es.json")),
+    ("fr", include_str!("../lang/fr.json")),
+    ("nl", include_str!("../lang/nl.json")),
+    ("pt", include_str!("../lang/pt.json")),
+];
 
 pub struct Catalog {
     pub code: &'static str,
@@ -114,13 +120,15 @@ fn current() -> Option<&'static Catalog> {
     CURRENT.read().ok().and_then(|c| *c)
 }
 
-/// The text in the interface language, or as it is.
+/// The text in the interface language, or as it is. When one English word has two meanings that other languages
+/// tell apart, "##" and a note make them two texts: "Home##tab" is shown as "Home" in English.
 pub fn tr(key: &str) -> &str {
-    let Some(c) = current() else { return key };
+    let english = key.split("##").next().unwrap_or(key);
+    let Some(c) = current() else { return english };
     if ENGLISH.get() || (!c.reviewed && is_safety(key)) {
-        return key;
+        return english;
     }
-    c.strings.get(key).map(|s| s.as_str()).unwrap_or(key)
+    c.strings.get(key).map(|s| s.as_str()).unwrap_or(english)
 }
 
 /// The text with its {name}s filled in; use it through `tf!`.
@@ -244,6 +252,24 @@ mod tests {
 
     /// Each language file: nothing left over from text that's gone, and every {value} kept. A missing
     /// translation is fine (it shows in English); BURNCRAFT_UPDATE_LANG=1 adds and tidies the entries.
+    /// Someone in a hurry must be able to tell the laser's buttons apart.
+    #[test]
+    fn laser_buttons_never_share_a_label() {
+        for c in catalogs() {
+            let mut seen = BTreeSet::new();
+            for k in ["Home", "Frame", "Start", "Pause", "Resume", "Stop", "Connect", "Disconnect", "Unlock"] {
+                let t = c.strings.get(k).map(|t| t.to_lowercase()).unwrap_or(k.to_lowercase());
+                assert!(seen.insert(t), "lang/{}.json: {k:?} has the same label as another laser button", c.code);
+            }
+        }
+    }
+
+    #[test]
+    fn notes_for_translators_are_not_shown() {
+        english(|| assert_eq!((tr("Home##tab"), tr("Home")), ("Home", "Home")));
+        assert!(keys().iter().any(|k| k == "Home##tab"));
+    }
+
     #[test]
     fn language_files_match_the_program() {
         let keys = keys();

@@ -228,7 +228,7 @@ impl Capture {
                 #[cfg(not(target_os = "linux"))]
                 {
                     let _ = dev;
-                    put(Err(tr("USB cameras are read directly on Linux for now; on this computer use a network camera address or a photo.").into()));
+                    put(Err(crate::lang::tr("USB cameras are read directly on Linux for now; on this computer use a network camera address or a photo.").into()));
                 }
             }
         });

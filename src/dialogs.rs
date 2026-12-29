@@ -1493,7 +1493,7 @@ fn nest(ctx: &Context, app: &mut App) {
             ui.end_row();
             ui.label(tr("Rotations"));
             ui.horizontal(|ui| {
-                save |= ui.selectable_value(&mut s.rotations, Rotations::None, tr("None")).changed();
+                save |= ui.selectable_value(&mut s.rotations, Rotations::None, tr("None##rotations")).changed();
                 save |= ui.selectable_value(&mut s.rotations, Rotations::Quarter, tr("90° steps")).changed();
                 save |= ui.selectable_value(&mut s.rotations, Rotations::Every, tr("Every")).changed();
                 if s.rotations == Rotations::Every {

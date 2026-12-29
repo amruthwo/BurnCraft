@@ -11,6 +11,7 @@ Each language is one file here, such as `nl.json` for Dutch. The English text is
 - Keep everything in `{curly brackets}` exactly as it is: BurnCraft puts a number or a name there. You can move it to where your language needs it.
 - Keep spaces at the start or end, and `\n` (a new line).
 - Short texts are usually buttons, so keep them short.
+- `##` and what follows is a note for you, never shown: `"Home##tab"` is the Home tab, `"Home"` sends the laser to its home position. Leave the note out of your translation.
 - Names such as GRBL, Marlin, LightBurn and G-code stay as they are.
 
 ## Try your translation
@@ -21,7 +22,7 @@ BURNCRAFT_LANG=/path/to/nl.json burncraft
 ```
 
 ## Add a new language
-1. Copy `nl.json` to a file named after your language's code (`de.json`, `fr.json`…), set `"language"` to its own name (`"Deutsch"`), `"reviewed"` to `false`, and replace the translations.
+1. Copy `nl.json` to a file named after your language's code (`it.json`, `pl.json`…), set `"language"` to its own name (`"Italiano"`), `"reviewed"` to `false`, and replace the translations.
 2. Add a line for it to `FILES` in `src/lang.rs`.
 3. Run `cargo test lang`, or open a pull request and GitHub runs it for you.
 
