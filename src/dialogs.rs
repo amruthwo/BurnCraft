@@ -75,15 +75,21 @@ fn untested(ctx: &Context, app: &mut App, run: &mut Vec<Action>) {
 /// The laser stopped in the middle of a job: say so until the user has read it.
 fn job_stopped(ctx: &Context, app: &mut App) {
     let Some(why) = app.job_stopped.clone() else { return };
-    let (mut open, mut ok) = (true, false);
+    let (mut open, mut ok, mut go_on) = (true, false, false);
     egui::Window::new(tr("The job stopped")).open(&mut open).collapsible(false).resizable(false).max_width(fit_w(ctx)).default_width(430.0).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
         ui.label(why);
         ui.add_space(6.0);
         ui.label(tr("Check that the beam is off before you reach into the laser."));
         ui.add_space(8.0);
-        ok = ui.button(tr("OK")).clicked();
+        ui.horizontal(|ui| {
+            ok = ui.button(tr("OK")).clicked();
+            go_on = app.unfinished.is_some() && ui.button(tr("Continue it…")).on_hover_text(tr("Shows in the preview where it stopped. Nothing burns yet.")).clicked();
+        });
     });
-    if ok || !open {
+    if go_on {
+        app.show_unfinished();
+    }
+    if ok || go_on || !open {
         app.job_stopped = None;
     }
 }

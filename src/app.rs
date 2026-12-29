@@ -331,6 +331,10 @@ pub struct App {
     pub job_finished_after: Option<f64>,
     /// Why the laser stopped in the middle of a job, until the user has read it.
     pub job_stopped: Option<String>,
+    /// The job being burned: its G-code, where it was put on the laser, and how many lines have been sent.
+    pub burning: Option<Unfinished>,
+    /// A job that was interrupted, to go on with (`Action::StartHere`).
+    pub unfinished: Option<Unfinished>,
     /// Quitting while a job was running: when Stop was sent. BurnCraft closes once the laser has stopped.
     pub quitting: Option<f64>,
     /// Held during a job, so that the computer doesn't go to sleep.
@@ -544,6 +548,8 @@ impl App {
             job_finished_after: None,
             job_stopped: None,
             quitting: None,
+            burning: None,
+            unfinished: None,
             #[cfg(not(target_arch = "wasm32"))]
             awake: None,
             invert_bed: false,
@@ -795,6 +801,7 @@ impl App {
             // the R1 only takes files, sent by Bambu Suite
             Action::LaserStart | Action::LaserFrame | Action::LaserHome | Action::LaserPause if self.settings.device.controller == gcode::Controller::BambuR1 => false,
             Action::LaserConnect if self.settings.device.controller == gcode::Controller::BambuR1 => self.laser.connected,
+            Action::StartHere => self.preview_on && self.laser.connected && !self.job_running() && self.preview_t < 0.999 && self.settings.device.controller.support() == gcode::Support::Full,
             // a Ruida is reached over the network for each command, so there's nothing to connect first
             Action::LaserHome | Action::LaserPause | Action::LaserStop if self.settings.device.controller == gcode::Controller::Ruida => !cfg!(target_arch = "wasm32") && !self.settings.device.ip.trim().is_empty(),
             Action::LaserHome | Action::LaserPause | Action::LaserStop => self.laser.connected,
@@ -1530,11 +1537,84 @@ impl App {
         self.net_job.as_ref().is_some_and(|r| !r.over()) || (self.laser.connected && (self.job_started.is_some() || sent < total))
     }
 
+    /// Show where the interrupted job stopped, in the preview.
+    pub fn show_unfinished(&mut self) {
+        let Some(u) = &self.unfinished else { return };
+        self.preview_t = u.stopped_at as f32;
+        self.job = Some(u.job.clone());
+        self.preview_on = true;
+        self.preview_playing = false;
+        self.side_tab = SideTab::Laser;
+        self.show_right = true;
+    }
+
+    /// Burn the job from where the preview's slider is.
+    fn start_here(&mut self, now: f64) {
+        // an interrupted job goes on exactly as it was, wherever the design has gone since
+        let shown = self.job.take();
+        let (job, place) = match (&self.unfinished, &shown) {
+            (Some(u), Some(j)) if u.job.gcode == j.gcode => (u.job.clone(), u.place.clone()),
+            _ => {
+                let place = match self.job_placement(false) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        self.job = shown;
+                        return self.error(e, now);
+                    }
+                };
+                let job = self.machine_job_at(&place);
+                // where the head starts can change the order: then the slider points at something else
+                let same = shown.is_some_and(|s| s.moves.len() == job.moves.len() && s.moves.iter().zip(&job.moves).all(|(a, b)| a.layer == b.layer && a.power == b.power && ((a.to - a.from) - (b.to - b.from)).len() < 0.01 || a.power == 0.0 && b.power == 0.0));
+                if !same {
+                    self.job = Some(job);
+                    return self.error(tr("The preview now shows the job as it will burn from here. Check the slider, then press Start from Here again."), now);
+                }
+                (job, place)
+            }
+        };
+        let n = (job.moves.len() as f32 * self.preview_t) as usize;
+        let Some((gcode, first)) = gcode::rest_of(&job.gcode, n) else {
+            self.job = Some(job);
+            return self.error(tr("This job can't be started part-way."), now);
+        };
+        self.warn_if_not_homed(now);
+        let lines: Vec<String> = gcode.lines().map(String::from).collect();
+        let left: f64 = job.moves[first..].iter().map(|m| m.from.dist(m.to) / m.speed.max(0.1)).sum();
+        let total = lines.iter().filter(|l| !l.trim().is_empty() && !l.starts_with(';')).count();
+        if self.send_placed(lines, &job, &place, now) {
+            self.toast(tf!("Job started — about {0}", 0 = fmt_time(left)), now);
+            self.started(Unfinished { job: job.clone(), gcode, first, place, sent: 0, stopped_at: 0.0 }, left, total, now);
+            self.preview_on = false;
+        }
+        self.job = Some(job);
+    }
+
+    /// A job was sent to the G-code laser.
+    fn started(&mut self, what: Unfinished, seconds: f64, lines: usize, now: f64) {
+        self.job_started = Some(now);
+        self.job_estimate = seconds;
+        self.job_finished_after = None;
+        self.unfinished = None;
+        self.laser.progress = (0, lines);
+        // after a stop the laser forgets a moved origin, so such a job can't go on in the same place
+        self.burning = (!self.laser.g92).then_some(what);
+    }
+
+    /// The job ended before it was done.
+    fn interrupted(&mut self) {
+        self.unfinished = self.burning.take().filter(|u| u.sent > 0).map(|u| Unfinished { stopped_at: u.part(), ..u });
+    }
+
     /// Every frame: has the job ended, well or badly? Keeps the computer awake until then.
     pub fn watch_job(&mut self, now: f64) {
+        let (sent, total) = self.laser.progress;
+        if let Some(b) = self.burning.as_mut().filter(|_| total > 0) {
+            b.sent = b.sent.max(sent);
+        }
         if let Some((why, during)) = self.laser.stopped.take() {
             let started = !self.settings.device.controller.is_usb_laser() && self.job_started.take().is_some();
             if during || started {
+                self.interrupted();
                 self.job_stopped = Some(why);
             } else {
                 self.error(why, now);
@@ -1544,12 +1624,13 @@ impl App {
             self.error(tr("The laser forgot the origin you set, as it does after a stop or restart. Set it again before the next job."), now);
         }
         if let Some(t) = self.job_started.filter(|_| !self.settings.device.controller.is_usb_laser()) {
-            let (sent, total) = self.laser.progress;
             if !self.laser.connected {
                 self.job_started = None;
+                self.interrupted();
             } else if total > 0 && sent >= total && self.laser.state.starts_with("Idle") && now - t > 1.0 {
                 self.job_finished_after = Some(now - t);
                 self.job_started = None;
+                self.burning = None;
             }
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -1886,7 +1967,7 @@ impl App {
         let d = &self.settings.device;
         let reaches_a_laser = match a {
             Action::ExportGcode => true,
-            Action::LaserStart | Action::LaserFrame => if d.controller == gcode::Controller::Ruida { !d.ip.trim().is_empty() } else { self.laser.connected },
+            Action::LaserStart | Action::LaserFrame | Action::StartHere => if d.controller == gcode::Controller::Ruida { !d.ip.trim().is_empty() } else { self.laser.connected },
             _ => false,
         };
         reaches_a_laser && d.controller.untested() && !self.settings.untested_ok.iter().any(|c| c == d.controller.id())
@@ -2398,10 +2479,8 @@ impl App {
                     return;
                 }
                 self.toast(tf!("Job started — about {0}", 0 = fmt_time(job.seconds)), now);
-                self.job_started = Some(now);
-                self.job_estimate = job.seconds;
-                self.job_finished_after = None;
-                self.laser.progress = (0, job.gcode.lines().filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with(';')).count());
+                let lines = job.gcode.lines().filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with(';')).count();
+                self.started(Unfinished { gcode: job.gcode.clone(), job: job.clone(), first: 0, place, sent: 0, stopped_at: 0.0 }, job.seconds, lines, now);
                 self.job = Some(job);
                 self.advance_variable_text(now);
             }
@@ -2409,8 +2488,11 @@ impl App {
                 let paused = self.laser.state.starts_with("Hold");
                 self.laser.send(Cmd::Realtime(if paused { b'~' } else { b'!' }));
             }
+            Action::StartHere => self.start_here(now),
             Action::LaserStop => {
-                self.job_started = None;
+                if self.job_started.take().is_some() {
+                    self.interrupted();
+                }
                 self.laser.progress = (0, 0);
                 if self.settings.device.controller.is_marlin() {
                     self.laser.send(Cmd::Realtime(0x18));
@@ -3059,6 +3141,31 @@ pub fn demo_document(dev: &gcode::Device) -> Document {
     d
 }
 
+/// A job on its way to a G-code laser, or what's known of one that was interrupted.
+#[derive(Clone)]
+pub struct Unfinished {
+    /// The whole job.
+    pub job: gcode::Job,
+    /// What was sent: all of it, or the rest from move `first` on.
+    pub gcode: String,
+    pub first: usize,
+    pub place: gcode::Placement,
+    /// Lines the laser was sent.
+    pub sent: usize,
+    /// Once it was interrupted: how far it got (`part`).
+    pub stopped_at: f64,
+}
+
+impl Unfinished {
+    /// How far the job got (0 to 1). The laser had up to about 40 lines that it hadn't burned yet, so it's
+    /// taken to be a little less: burning a few moves twice is better than a gap.
+    fn part(&self) -> f64 {
+        const NOT_BURNED: usize = 40;
+        let at = self.first + gcode::move_at_line(&self.gcode, self.sent).saturating_sub(NOT_BURNED);
+        at as f64 / self.job.moves.len().max(1) as f64
+    }
+}
+
 /// Timing of the job that is burning: (estimated total, elapsed, remaining, fraction done).
 /// G-code for a Z jog. Slow: there may be little room under the head.
 fn z_lines(dz: f64, marlin: bool) -> Vec<String> {
@@ -3103,6 +3210,36 @@ mod job_end_tests {
         app.laser.state = "Idle".into();
         app.watch_job(9.0);
         assert!(!app.job_running() && app.job_finished_after == Some(9.0));
+    }
+
+    #[test]
+    fn an_interrupted_job_goes_on_where_it_stopped() {
+        let mut app = burning();
+        app.doc = super::demo_document(&app.settings.device);
+        app.doc.shapes.retain(|s| !s.is_bitmap());
+        let place = crate::gcode::Placement::absolute(&app.settings.device);
+        let job = app.machine_job_at(&place);
+        let n = job.gcode.lines().filter(|l| !l.starts_with(';')).count();
+        app.started(super::Unfinished { gcode: job.gcode.clone(), job, first: 0, place, sent: 0, stopped_at: 0.0 }, 60.0, n, 0.0);
+        app.laser.apply(Event::Progress { sent: n / 2, total: n });
+        app.watch_job(5.0);
+        app.laser.apply(Event::Progress { sent: 0, total: 0 });
+        app.laser.apply(Event::Stopped { why: "error:20".into(), during: true });
+        app.watch_job(6.0);
+        let at = app.unfinished.as_ref().unwrap().stopped_at;
+        assert!(at > 0.35 && at < 0.5, "{at}");
+        app.show_unfinished();
+        app.doc.shapes.clear();
+        assert!(app.enabled(crate::actions::Action::StartHere));
+        app.start_here(7.0);
+        let b = app.burning.as_ref().unwrap();
+        assert!(b.first > 0 && b.first as f64 <= at * b.job.moves.len() as f64 && !app.preview_on && app.unfinished.is_none());
+        // stopped again: counted from the start of the whole job
+        app.laser.apply(Event::Progress { sent: 200, total: n / 2 });
+        app.watch_job(8.0);
+        app.laser.apply(Event::Stopped { why: "ALARM:1".into(), during: true });
+        app.watch_job(9.0);
+        assert!(app.unfinished.as_ref().unwrap().stopped_at > at * 0.9);
     }
 
     #[test]

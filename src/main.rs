@@ -259,7 +259,18 @@ impl Root {
                     app.settings.device.controller = gcode::Controller::BambuR1;
                     app.confirm_untested = Some(actions::Action::ExportGcode);
                 }
-                "stopped" => app.job_stopped = Some(format!("{} {}", tr("The laser stopped the job. {why}").replace("{why}", ""), laser::explain_alarm("ALARM:1"))),
+                "stopped" => {
+                    // a job with an offset fill, interrupted two thirds of the way
+                    app.doc.shapes.truncate(3);
+                    app.doc.cut_mut(1).mode = model::CutMode::OffsetFill;
+                    app.doc.cut_mut(1).interval = 2.0;
+                    let place = gcode::Placement::absolute(&app.settings.device);
+                    let job = app.machine_job_at(&place);
+                    app.unfinished = Some(app::Unfinished { gcode: job.gcode.clone(), job, first: 0, place, sent: 0, stopped_at: 0.66 });
+                    app.show_unfinished();
+                    app.laser.connected = true;
+                    app.job_stopped = Some(laser::explain_alarm("ALARM:1"));
+                }
                 "galvo" => {
                     app.settings.device.controller = gcode::Controller::EzCad2;
                     app.win_settings = true;

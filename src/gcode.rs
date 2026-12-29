@@ -758,7 +758,8 @@ fn build_job_english(doc: &Document, dev: &Device, only: Option<&[usize]>, place
             for _pass in 0..cs.passes.max(1) {
                 match cs.mode {
                     CutMode::Line => emit_lines(&mut em, on, cs),
-                    CutMode::Fill | CutMode::OffsetFill => emit_fill(&mut em, on, cs),
+                    CutMode::Fill => emit_fill(&mut em, on, cs),
+                    CutMode::OffsetFill => emit_offset_fill(&mut em, on, cs),
                     CutMode::FillLine => {
                         emit_fill(&mut em, on, cs);
                         emit_lines(&mut em, on, cs);
@@ -1379,6 +1380,117 @@ fn emit_fill(em: &mut Emitter, on: &[&(Shape, Xform)], cs: &CutSetting) {
     }
 }
 
+/// Fill each shape with rings that follow its outline, from the edge inward. Every ring starts at its corner
+/// nearest to the head, and rings that lie next to each other burn one after the other.
+fn emit_offset_fill(em: &mut Emitter, on: &[&(Shape, Xform)], cs: &CutSetting) {
+    let rings: Vec<Vec<P2>> = vector_lines(on).into_iter().filter(|l| is_closed(l)).collect();
+    let mut islands: Vec<Vec<Vec<P2>>> = islands(&rings);
+    while !islands.is_empty() {
+        let pos = em.pos;
+        let near = |i: &[Vec<P2>]| i.iter().flatten().map(|p| p.dist(pos)).fold(f64::INFINITY, f64::min);
+        let next = (0..islands.len()).map(|i| (i, near(&islands[i]))).min_by(|a, b| a.1.total_cmp(&b.1)).map_or(0, |a| a.0);
+        let rings = crate::ops::inset_rings(&islands.swap_remove(next), cs.interval);
+        let mut inside: Vec<Vec<usize>> = vec![Vec::new(); rings.len()];
+        let mut waiting = Vec::new();
+        for (i, (_, from)) in rings.iter().enumerate().rev() {
+            match from {
+                Some(f) => inside[*f].push(i),
+                None => waiting.push(i),
+            }
+        }
+        // depth first: down one branch of the shape, then the next
+        while let Some(i) = waiting.pop() {
+            waiting.append(&mut inside[i]);
+            let ring = &rings[i].0;
+            let n = ring.len() - 1;
+            let start = (0..n).min_by(|&a, &b| ring[a].dist(em.pos).total_cmp(&ring[b].dist(em.pos))).unwrap_or(0);
+            em.travel(ring[start]);
+            for k in 1..=n {
+                em.cut(ring[(start + k) % n], cs.max_power, cs.speed, cs.index);
+            }
+        }
+    }
+}
+
+/// Does this line of a job move the head? One such line is written for each of the job's
+/// `moves`, in order, and one more at the end that brings the head back.
+fn is_move(line: &str) -> bool {
+    (line.starts_with("G0 ") || line.starts_with("G1 ")) && line.split(' ').any(|w| w.starts_with(['X', 'Y', 'A']))
+}
+
+/// Which move a job had come to when the laser had been sent `lines` of its lines.
+pub fn move_at_line(gcode: &str, lines: usize) -> usize {
+    gcode.lines().filter(|l| !l.split(';').next().unwrap_or("").trim().is_empty()).take(lines).filter(|l| is_move(l)).count()
+}
+
+/// The rest of a job from its nth move on, to go on after an interruption, and the move it really starts with:
+/// the last one before it that moves the head to a new place with the laser off, so nothing starts in the
+/// middle of a line. None when the job can't be split (relative moves), or nothing would be left.
+pub fn rest_of(gcode: &str, n: usize) -> Option<(String, usize)> {
+    let lines: Vec<&str> = gcode.lines().collect();
+    if lines.iter().any(|l| l.starts_with("G91")) {
+        return None;
+    }
+    let (mut at, mut moves) = (None, 0);
+    for (i, l) in lines.iter().enumerate().filter(|(_, l)| is_move(l)) {
+        if moves > n {
+            break;
+        }
+        // (the move after the last M5 only brings the head back)
+        if l.starts_with("G0 ") && lines[i..].iter().any(|l| l.starts_with("G1 ") && is_move(l)) {
+            at = Some((i, moves));
+        }
+        moves += 1;
+    }
+    let (at, first) = at?;
+    let mut out = String::new();
+    let head = lines.iter().position(|l| l.starts_with("; Layer ") || is_move(l)).unwrap_or(0).min(at);
+    for l in &lines[..head] {
+        out.push_str(l);
+        out.push('\n');
+    }
+    out.push_str("; Continues a job that was interrupted\n");
+    // what was in effect there
+    let word = |l: &str, k: char| l.split(' ').find(|w| w.starts_with(k) && w.len() > 1).map(String::from);
+    let (mut on, mut air, mut power, mut feed) = (None, false, None, None);
+    for l in &lines[head..at] {
+        match l.split(' ').next() {
+            Some("M3" | "M4") => on = Some(l.to_string()),
+            Some("M5") => on = None,
+            Some("M8") => air = true,
+            Some("M9") => air = false,
+            Some("G1") => {
+                power = word(l, 'S').or(power);
+                feed = word(l, 'F').or(feed);
+            }
+            _ => {}
+        }
+    }
+    if let Some(on) = on {
+        // no power until the first burn says how much
+        out.push_str(&if word(&on, 'S').is_some() { on } else { format!("{on} S0") });
+        out.push('\n');
+    }
+    if air {
+        out.push_str("M8\n");
+    }
+    let mut restored = false;
+    for l in &lines[at..] {
+        out.push_str(l);
+        if !restored && l.starts_with("G1 ") {
+            for (k, v) in [('S', &power), ('F', &feed)] {
+                if let Some(v) = v.as_ref().filter(|_| word(l, k).is_none()) {
+                    out.push(' ');
+                    out.push_str(v);
+                }
+            }
+            restored = true;
+        }
+        out.push('\n');
+    }
+    Some((out, first))
+}
+
 /// The power for one image pixel (0 = black, 255 = white), or None for laser off. Dithered modes switch the
 /// laser fully on (the layer's max power) or off per pixel; grayscale varies the power with the darkness,
 /// from the min power (white) to the max power (black).
@@ -1880,5 +1992,123 @@ mod marlin_tests {
             assert!(m(bad).is_some(), "{bad}");
         }
         assert_eq!(m("M8\nG1 X5").as_deref(), Some("G1 X5"));
+    }
+}
+
+#[cfg(test)]
+mod offset_fill_and_rest_tests {
+    use super::*;
+
+    fn doc(kinds: Vec<(ShapeKind, P2, usize)>) -> Document {
+        let mut d = Document::default();
+        for (k, at, layer) in kinds {
+            d.shapes.push(Shape::new(k, Xform::translate(at.x, at.y), layer));
+        }
+        d.sync_cuts();
+        d
+    }
+
+    #[test]
+    fn offset_fill_covers_the_shape_and_leaves_holes_alone() {
+        // a 30 mm square with a round hole, and a separate thin bar
+        let mut d = doc(vec![
+            (ShapeKind::Rect { w: 30.0, h: 30.0, cr: 0.0 }, p2(40.0, 40.0), 1),
+            (ShapeKind::Ellipse { rx: 6.0, ry: 6.0 }, p2(40.0, 40.0), 1),
+            (ShapeKind::Rect { w: 20.0, h: 1.3, cr: 0.0 }, p2(90.0, 40.0), 1),
+        ]);
+        let c = d.cut_mut(1);
+        (c.mode, c.interval) = (CutMode::OffsetFill, 0.5);
+        let job = build_job(&d, &Device::default(), None);
+        let burns: Vec<&Move> = job.moves.iter().filter(|m| m.power > 0.0).collect();
+        let dist = |p: P2| burns.iter().map(|m| crate::toolpath::project(&[m.from, m.to], p).1).fold(f64::INFINITY, f64::min);
+        for i in 0..60 {
+            for j in 0..60 {
+                let p = p2(25.25 + i as f64 * 0.5, 25.25 + j as f64 * 0.5);
+                let r = p.dist(p2(40.0, 40.0));
+                if r > 6.0 {
+                    assert!(dist(p) <= 0.5 + 1e-3, "a gap at {p:?}: {}", dist(p));
+                } else if r < 5.5 {
+                    assert!(dist(p) > 0.4, "the hole burns at {p:?}");
+                }
+            }
+        }
+        for i in 0..19 {
+            assert!(dist(p2(80.5 + i as f64, 40.0)) < 0.35);
+        }
+        // the beam stays half an interval inside the edge
+        let b = burns.iter().fold(BBox::EMPTY, |mut b, m| {
+            b.add(m.to);
+            b
+        });
+        assert!((b.min.x - 25.25).abs() < 1e-6 && (b.max.y - 54.75).abs() < 1e-6, "{b:?}");
+        // about the same length as an ordinary fill of that area, with short hops between the rings
+        let area = 900.0 - std::f64::consts::PI * 36.0 + 26.0;
+        assert!((job.cut_length * 0.5 / area - 1.0).abs() < 0.12, "{}", job.cut_length * 0.5 / area);
+        assert!(job.travel_length < 0.25 * job.cut_length, "{} of {}", job.travel_length, job.cut_length);
+    }
+
+    /// Follow G-code as a laser would: the burns as (from, to, power, speed, constant power, air).
+    fn follow(g: &str) -> Vec<String> {
+        let (mut x, mut y, mut s, mut f, mut on, mut air) = (0.0, 0.0, 0.0, 0.0, String::new(), false);
+        let mut out = Vec::new();
+        for l in g.lines().map(|l| l.split(';').next().unwrap().trim()).filter(|l| !l.is_empty()) {
+            let (px, py) = (x, y);
+            for w in l.split(' ') {
+                let v = w[1..].parse::<f64>().unwrap_or(0.0);
+                match &w[..1] {
+                    "X" => x = v,
+                    "Y" => y = v,
+                    "S" => s = v,
+                    "F" => f = v,
+                    _ => {}
+                }
+            }
+            match l.split(' ').next().unwrap() {
+                m @ ("M3" | "M4" | "M5") => on = m.into(),
+                "M8" => air = true,
+                "M9" => air = false,
+                "G1" if s > 0.0 && on != "M5" && (px, py) != (x, y) => out.push(format!("{px} {py} {x} {y} {s} {f} {on} {air}")),
+                _ => {}
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_job_goes_on_from_any_move_exactly_as_it_would_have() {
+        let mut d = doc(vec![
+            (ShapeKind::Rect { w: 20.0, h: 10.0, cr: 0.0 }, p2(40.0, 40.0), 0),
+            (ShapeKind::Ellipse { rx: 6.0, ry: 4.0 }, p2(70.0, 40.0), 1),
+            (ShapeKind::Rect { w: 5.0, h: 5.0, cr: 0.0 }, p2(90.0, 60.0), 2),
+        ]);
+        d.cut_mut(1).mode = CutMode::Fill;
+        d.cut_mut(1).interval = 0.5;
+        d.cut_mut(1).air_assist = true;
+        d.cut_mut(0).air_assist = false;
+        d.cut_mut(2).force_constant_power = true;
+        for c in [Controller::Grbl, Controller::Smoothie, Controller::Marlin, Controller::Snapmaker2] {
+            let dev = Device { controller: c, ..Device::default() };
+            let job = build_job(&d, &dev, None);
+            assert_eq!(job.gcode.lines().filter(|l| is_move(l)).count(), job.moves.len() + 1, "one line for each move, and one back to the start");
+            let all = follow(&job.gcode);
+            for n in 0..job.moves.len() {
+                let (rest, first) = rest_of(&job.gcode, n).unwrap();
+                assert!(first <= n);
+                let r = follow(&rest);
+                let skipped = job.moves[..first].iter().filter(|m| m.power > 0.0).count();
+                assert_eq!(r, all[skipped..], "{c:?} from {n}");
+                // the head gets to the first burn with the laser off
+                let motion = rest.lines().find(|l| is_move(l)).unwrap();
+                assert!(motion.starts_with("G0 "), "{motion}");
+                assert!(rest.ends_with(&job.gcode[job.gcode.len() - 20..]));
+            }
+        }
+        assert!(rest_of("G91\nG0 X1 Y1\nG1 X2 Y1 S5\n", 0).is_none());
+    }
+
+    #[test]
+    fn lines_sent_are_turned_into_moves() {
+        let g = "; note\nG00 G17 G40 G21 G54\nG90\nM4\nG0 X1 Y1\nG1 X2 Y1 S5 F100\nG1 S0\nM5\nG0 X0 Y0\nM2\n";
+        assert_eq!([0, 3, 4, 5, 6, 7, 99].map(|n| move_at_line(g, n)), [0, 0, 1, 2, 2, 2, 3]);
     }
 }

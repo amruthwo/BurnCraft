@@ -91,6 +91,7 @@ actions! {
     LaserHome: "Home", Home, "Laser", "Send the laser to its home position ($H)", [], [];
     LaserFrame: "Frame", Frame, "Laser", "Move the head around the job outline with the laser off: nothing burns", [], [];
     LaserStart: "Start", Start, "Laser", "Start burning: the laser fires and burns the job", ["Alt+Shift+S"], ["Alt+Shift+S"];
+    StartHere: "Start from Here", Start, "Laser", "Burn the rest of the job from where the preview's slider is, for example after an interruption. It starts at the beginning of the line or shape there", [], [];
     LaserPause: "Pause", Pause, "Laser", "Pause / resume", [], [];
     LaserStop: "Stop", Stop, "Laser", "Stop now", ["Ctrl+Cancel"], [];
     ToolPen: "Pen / Curve", Pen, "Sketch", "Click for sharp points, click-and-drag for smooth curves. Enter or double-click finishes, click the first point to close", [], ["B"];

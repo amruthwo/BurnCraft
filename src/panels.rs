@@ -340,11 +340,13 @@ fn layers(ui: &mut Ui, app: &mut App) {
                 ui.label("");
                 ui.label(RichText::new(tf!("≈ {0} lines per inch", 0 = format_args!("{:.0}", 25.4 / c.interval.max(0.001)))).size(11.0));
                 ui.end_row();
-                ui.label(tr("Bi-directional"));
-                ui.checkbox(&mut c.bidir, "");
-                ui.end_row();
+                if c.mode != CutMode::OffsetFill {
+                    ui.label(tr("Bi-directional"));
+                    ui.checkbox(&mut c.bidir, "");
+                    ui.end_row();
+                }
             }
-            if matches!(c.mode, CutMode::Fill | CutMode::FillLine | CutMode::OffsetFill) {
+            if matches!(c.mode, CutMode::Fill | CutMode::FillLine) {
                 ui.label(tr("Scan angle"));
                 ui.add(crate::settings::num(&mut c.angle).range(-180.0..=180.0).suffix("°"));
                 ui.end_row();
@@ -354,16 +356,13 @@ fn layers(ui: &mut Ui, app: &mut App) {
                 ui.label(tr("Fill shapes individually"));
                 ui.checkbox(&mut c.fill_individually, "").on_hover_text(tr("Finish each shape before moving on, instead of sweeping across every shape on the layer. Much faster when shapes are far apart."));
                 ui.end_row();
+            }
+            if matches!(c.mode, CutMode::Fill | CutMode::FillLine | CutMode::OffsetFill) {
                 ui.label(tr("Constant Power Mode"));
                 ui.checkbox(&mut c.force_constant_power, "").on_hover_text(tr("Burn this layer at constant power (M3) instead of dynamic power (M4), as LightBurn's option of the same name. Useful for cutting thick material evenly."));
                 ui.end_row();
-                if c.mode == CutMode::OffsetFill {
-                    ui.label("");
-                    ui.label(RichText::new(tr("Offset Fill engraves as a regular fill in this version.")).size(11.0));
-                    ui.end_row();
-                }
             }
-            if matches!(c.mode, CutMode::Fill | CutMode::FillLine | CutMode::OffsetFill | CutMode::Image) {
+            if matches!(c.mode, CutMode::Fill | CutMode::FillLine | CutMode::Image) {
                 ui.label(tr("Overscan"));
                 ui.add(crate::settings::num(&mut c.overscan_percent).range(0.0..=50.0).speed(0.1).suffix(" %")).on_hover_text(tr("The head runs on past each end of a scan line with the laser off, so it burns at full speed (even edges). It's a percentage of the speed: 2.5% at 100 mm/s is 2.5 mm. It stays on the bed."));
                 ui.end_row();
@@ -921,6 +920,10 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
                 if ui.button(tr("Close preview")).clicked() {
                     app.preview_on = false;
                 }
+                let a = Action::StartHere;
+                if app.enabled(a) && ui.button(a.label()).on_hover_text(app.tooltip(a)).clicked() {
+                    run.push(a);
+                }
                 if ui.button(tr("Save G-code…")).clicked() {
                     run.push(Action::ExportGcode);
                 }
@@ -1125,6 +1128,13 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
             ui.end_row();
         });
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+    } else if let Some(at) = app.unfinished.as_ref().map(|u| u.stopped_at) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(tf!("The last job stopped at about {0}%.", 0 = format_args!("{:.0}", at * 100.0)));
+            if ui.button(tr("Continue it…")).on_hover_text(tr("Shows in the preview where it stopped. Nothing burns yet.")).clicked() {
+                app.show_unfinished();
+            }
+        });
     } else if let Some(t) = app.job_finished_after {
         ui.label(RichText::new(tf!("Last job finished in {0}", 0 = fmt_time(t))).color(Color32::from_rgb(70, 200, 110)));
     } else if total > 0 {
