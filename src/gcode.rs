@@ -338,6 +338,9 @@ pub struct Device {
     /// Where the laser's (0, 0) is (Settings → Laser → Origin): [x, y], each 0 = left / front, 1 = middle,
     /// 2 = right / rear. Front-left [0, 0], the center [1, 1] or another corner. See `Axes`.
     pub origin: [u8; 2],
+    /// The same for a Ruida: the corner the head goes to when it homes. Kept apart, because its usual corner is
+    /// another one than a G-code laser's. Read it with `zero_at`.
+    pub ruida_origin: [u8; 2],
     /// Highest S value the controller accepts (GRBL $30). Default 1000.
     pub s_max: f64,
     pub rapid_speed: f64,
@@ -358,7 +361,7 @@ pub struct Device {
 
 impl Default for Device {
     fn default() -> Self {
-        Device { snap_module: SnapModule::Plain, has_z: false, macros: Vec::new(), controller: Controller::Grbl, ip: String::new(), opt: CutOptimize::default(), name: "GRBL laser".into(), width: LBDEV_DEFAULT_WIDTH, height: LBDEV_DEFAULT_HEIGHT, origin: [0, 0], s_max: 1000.0, rapid_speed: 100.0, baud: 115200, buffered: true, port: String::new(), dynamic_power: true, board: "M2".into(), galvo: Default::default(), r1: Default::default(), rotary: Default::default() }
+        Device { snap_module: SnapModule::Plain, has_z: false, macros: Vec::new(), controller: Controller::Grbl, ip: String::new(), opt: CutOptimize::default(), name: "GRBL laser".into(), width: LBDEV_DEFAULT_WIDTH, height: LBDEV_DEFAULT_HEIGHT, origin: [0, 0], ruida_origin: RUIDA_ORIGIN, s_max: 1000.0, rapid_speed: 100.0, baud: 115200, buffered: true, port: String::new(), dynamic_power: true, board: "M2".into(), galvo: Default::default(), r1: Default::default(), rotary: Default::default() }
     }
 }
 
@@ -1211,6 +1214,22 @@ pub fn check_moves_from(lines: &[String], w: f64, h: f64, check_y: bool, pos: Op
     Ok(())
 }
 
+/// Where a Ruida's (0, 0) is unless another corner is chosen: rear left.
+pub const RUIDA_ORIGIN: [u8; 2] = [0, 2];
+
+impl Device {
+    /// Where this laser's (0, 0) is. A Ruida's is always a corner.
+    pub fn zero_at(&self) -> [u8; 2] {
+        if self.controller != Controller::Ruida {
+            return valid_origin(self.origin);
+        }
+        match self.ruida_origin {
+            o @ ([0, 0] | [2, 0] | [0, 2] | [2, 2]) => o,
+            _ => RUIDA_ORIGIN,
+        }
+    }
+}
+
 /// The places the laser's (0, 0) can be: the four corners and the center. Anything else is front-left.
 pub fn valid_origin(o: [u8; 2]) -> [u8; 2] {
     match o {
@@ -1250,7 +1269,7 @@ impl Axes {
     /// The laser's axes for this device's Origin. With a rotary on the Y axis, Y is turned by the rotary, so
     /// it is left as it is.
     pub fn of(dev: &Device, rotary_y: bool) -> Axes {
-        let o = valid_origin(dev.origin);
+        let o = dev.zero_at();
         let at = |k: u8, size: f64| match k {
             2 => size,
             1 => size / 2.0,

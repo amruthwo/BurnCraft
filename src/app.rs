@@ -1089,7 +1089,7 @@ impl App {
                 let d = devs[0].clone();
                 let keep_port = std::mem::take(&mut self.settings.device.port);
                 let keep_macros = std::mem::take(&mut self.settings.device.macros);
-                self.settings.device = crate::gcode::Device { port: keep_port, macros: keep_macros, has_z: self.settings.device.has_z, origin: if d.controller == gcode::Controller::BambuR1 { [0, 0] } else { self.settings.device.origin }, ..d };
+                self.settings.device = crate::gcode::Device { port: keep_port, macros: keep_macros, has_z: self.settings.device.has_z, ruida_origin: self.settings.device.ruida_origin, origin: if d.controller == gcode::Controller::BambuR1 { [0, 0] } else { self.settings.device.origin }, ..d };
                 self.save_settings(now);
                 self.touch();
                 let more = if devs.len() > 1 { tf!(" ({0} more in the file)", 0 = devs.len() - 1) } else { String::new() };

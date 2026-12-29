@@ -535,8 +535,15 @@ fn settings(ctx: &Context, app: &mut App) {
             ui.label(tr("Origin")).on_hover_text(tr("Where the laser's (0, 0) is"));
             ui.vertical(|ui| {
                 ui.set_max_width(300.0);
-                save |= origin_picker(ui, &mut d.origin);
-                let what = if d.controller.family() == crate::gcode::Family::GCode {
+                let ruida = d.controller == crate::gcode::Controller::Ruida;
+                let mut spot = d.zero_at();
+                if origin_picker(ui, &mut spot, !ruida) {
+                    *(if ruida { &mut d.ruida_origin } else { &mut d.origin }) = spot;
+                    save = true;
+                }
+                let what = if ruida {
+                    tr("Match your laser: the corner the head goes to when it homes. Jobs are sent and saved counting from there. With the wrong corner they burn mirrored, on the other side of the bed: check it with Frame.")
+                } else if d.controller.family() == crate::gcode::Family::GCode {
                     tr("Match your laser: where it says X 0 Y 0 (usually where it homes). G-code is sent and saved counting from there. Your design stays where it is on the bed.")
                 } else {
                     tr("Only changes how the rulers, the cursor and Properties count. This laser keeps its own home and coordinates, so jobs burn in the same place.")
@@ -716,8 +723,8 @@ fn settings(ctx: &Context, app: &mut App) {
 }
 
 /// The laser's (0, 0): a 3 × 3 grid where the four corners and the center can be picked. Returns whether
-/// it changed.
-fn origin_picker(ui: &mut egui::Ui, origin: &mut [u8; 2]) -> bool {
+/// it changed. `center`: offer the center too.
+fn origin_picker(ui: &mut egui::Ui, origin: &mut [u8; 2], center: bool) -> bool {
     let mut changed = false;
     let now = crate::gcode::valid_origin(*origin);
     egui::Grid::new("origin_picker").spacing(vec2(2.0, 2.0)).show(ui, |ui| {
@@ -726,7 +733,7 @@ fn origin_picker(ui: &mut egui::Ui, origin: &mut [u8; 2]) -> bool {
             for x in [0u8, 1, 2] {
                 let spot = [x, y];
                 // the middle of an edge isn't offered
-                if crate::gcode::valid_origin(spot) != spot {
+                if crate::gcode::valid_origin(spot) != spot || (spot == [1, 1] && !center) {
                     ui.label("");
                     continue;
                 }

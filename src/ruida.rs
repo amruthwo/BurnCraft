@@ -15,7 +15,7 @@
 
 use crate::lang::{tr, tf};
 use crate::geom::{BBox, P2};
-use crate::gcode::{Device, Job};
+use crate::gcode::{Axes, Device, Job};
 use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -104,12 +104,20 @@ struct Part {
     bounds: BBox,
 }
 
-/// Bounds as (left, top, right, bottom) in the laser's µm, Y counting down.
+/// A place on the bed in the laser's µm. The controller counts from the corner the head homes to
+/// (Settings → Origin), away from it on both axes.
+fn place(p: P2, dev: &Device) -> [i64; 2] {
+    let q = Axes::of(dev, false).to_laser(p);
+    [um(q.x), um(q.y)]
+}
+
+/// Bounds as (lowest x and y, highest x and y) in the laser's µm.
 fn corners(b: &BBox, dev: &Device) -> ([i64; 2], [i64; 2]) {
     if b.is_empty() {
         return ([0, 0], [0, 0]);
     }
-    ([um(b.min.x), um(dev.height - b.max.y)], [um(b.max.x), um(dev.height - b.min.y)])
+    let (a, c) = (place(b.min, dev), place(b.max, dev));
+    ([a[0].min(c[0]), a[1].min(c[1])], [a[0].max(c[0]), a[1].max(c[1])])
 }
 
 /// Everything before the first layer: process start, bounds and the layer table.
@@ -206,8 +214,7 @@ pub fn is_empty(job: &Job) -> bool {
     job.moves.iter().all(|m| m.power <= 0.0)
 }
 
-/// The job as Ruida commands (not yet scrambled). Ruida machines count Y down from the back of the bed,
-/// so Y is flipped against the bed height; coordinates and speeds are in µm and µm/s.
+/// The job as Ruida commands (not yet scrambled). Coordinates and speeds are in µm and µm/s.
 fn job_commands(job: &Job, dev: &Device) -> Commands {
     let mut parts: Vec<Part> = Vec::new();
     for m in job.moves.iter().filter(|m| m.power > 0.0) {
@@ -223,7 +230,7 @@ fn job_commands(job: &Job, dev: &Device) -> Commands {
     }
     let mut out = Commands::default();
     header(&mut out, &parts, dev);
-    let xy = |p: P2| [um(p.x), um(dev.height - p.y)];
+    let xy = |p: P2| place(p, dev);
     let (mut speed, mut power) = (-1.0f64, 0u16);
     let mut open: Option<usize> = None;
     let mut at: Option<P2> = None;
@@ -814,7 +821,7 @@ mod tests {
         for (c, (speed, power, air)) in d.cuts.iter_mut().zip([(20.0, 50.0, true), (100.0, 10.0, false)]) {
             (c.speed, c.max_power, c.air_assist) = (speed, power, air);
         }
-        let dev = Device::default();
+        let dev = Device { controller: crate::gcode::Controller::Ruida, ..Device::default() };
         let job = crate::gcode::build_job(&d, &dev, None);
         let c = job_commands(&job, &dev);
         let h = um(dev.height);
@@ -843,6 +850,39 @@ mod tests {
         assert_eq!(args(&c, &[0xE5, 0x05], 5), [sum]);
         // only the first byte of a command has its top bit set, except in two-byte command names
         assert!(c.0.iter().all(|c| c.iter().skip(1).all(|b| *b < 0x80)));
+    }
+
+    /// The same design from every home corner: counted away from the corner, in the same place on the bed.
+    #[test]
+    fn a_job_counts_from_the_corner_the_head_homes_to() {
+        let mut d = crate::model::Document::default();
+        square(&mut d, 50.0, 0); // x 45..55, y 45..55
+        let mut dev = Device { controller: crate::gcode::Controller::Ruida, width: 300.0, height: 200.0, ..Device::default() };
+        assert_eq!(dev.zero_at(), [0, 2], "rear left unless chosen");
+        for (corner, min, max) in [
+            ([0, 2], [45_000, 145_000], [55_000, 155_000]),
+            ([2, 2], [245_000, 145_000], [255_000, 155_000]),
+            ([0, 0], [45_000, 45_000], [55_000, 55_000]),
+            ([2, 0], [245_000, 45_000], [255_000, 55_000]),
+        ] {
+            dev.ruida_origin = corner;
+            // the G-code laser's own origin plays no part
+            dev.origin = [1, 1];
+            let job = crate::gcode::build_job(&d, &dev, None);
+            for c in [job_commands(&job, &dev), frame_commands(&job, &dev)] {
+                for (lo, hi) in [([0xE7, 0x03], [0xE7, 0x07]), ([0xE7, 0x50], [0xE7, 0x51]), ([0xE7, 0x13], [0xE7, 0x17])] {
+                    assert_eq!((args(&c, &lo, 5), args(&c, &hi, 5)), (min.to_vec(), max.to_vec()), "{corner:?}");
+                }
+                // every move stays within those bounds, and reaches all of them
+                let at: Vec<Vec<i64>> = c.0.iter().filter(|c| matches!(c[0], 0x88 | 0xA8)).map(|c| c[1..].chunks(5).map(|v| v.iter().fold(0, |a, b| a << 7 | *b as i64)).collect()).collect();
+                for k in 0..2 {
+                    let v = || at.iter().map(|p| p[k]);
+                    assert_eq!((v().min().unwrap(), v().max().unwrap()), (min[k], max[k]), "{corner:?}");
+                }
+            }
+        }
+        dev.ruida_origin = [1, 1];
+        assert_eq!(dev.zero_at(), [0, 2], "never the center");
     }
 
     #[test]

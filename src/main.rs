@@ -152,6 +152,7 @@ impl Root {
             // BURNCRAFT_ORIGIN=2,2 shows the laser's zero in another corner (2,2 rear right, 1,1 center)
             if let Some(o) = std::env::var("BURNCRAFT_ORIGIN").ok().and_then(|v| v.split_once(',').and_then(|(x, y)| Some([x.trim().parse().ok()?, y.trim().parse().ok()?]))) {
                 app.settings.device.origin = gcode::valid_origin(o);
+                app.settings.device.ruida_origin = o;
             }
             // BURNCRAFT_WIN=vartext / camera opens that window in the screenshot
             match std::env::var("BURNCRAFT_WIN").unwrap_or_default().as_str() {
