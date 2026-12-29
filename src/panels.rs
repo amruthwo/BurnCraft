@@ -882,6 +882,21 @@ fn properties(ui: &mut Ui, app: &mut App) {
     }
 }
 
+/// The serial ports, and a button to look for them again.
+fn port_choice(ui: &mut Ui, port: &mut String, ports: &mut Vec<String>) {
+    egui::ComboBox::from_id_salt("port").selected_text(if port.is_empty() { tr("choose…").to_string() } else { port.clone() }).show_ui(ui, |ui| {
+        if ports.is_empty() {
+            ui.label(tr("No serial ports found"));
+        }
+        for p in ports.iter() {
+            ui.selectable_value(port, p.clone(), p);
+        }
+    });
+    if icon_button(ui, Icon::Refresh, 16.0).on_hover_text(tr("Look for ports again")).clicked() {
+        *ports = Laser::ports();
+    }
+}
+
 fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
     app.laser.poll();
     let col = theme::colors(ui.visuals().dark_mode);
@@ -934,13 +949,41 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
     ui.label(RichText::new(tr("Laser")).strong());
     let dev = &mut app.settings.device;
     if dev.controller == crate::gcode::Controller::Ruida {
-        ui.horizontal(|ui| {
-            ui.label(tr("Ruida IP"));
-            ui.add(egui::TextEdit::singleline(&mut dev.ip).hint_text("192.168.1.100").desired_width(130.0));
+        let talking = app.net_job.is_some();
+        #[cfg(not(target_arch = "wasm32"))]
+        ui.add_enabled_ui(!talking, |ui| {
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut dev.ruida_usb, false, tr("Network"));
+                if ui.radio_value(&mut dev.ruida_usb, true, tr("USB cable")).clicked() {
+                    app.ports = Laser::ports();
+                }
+            });
+        });
+        ui.add_enabled_ui(!talking, |ui| {
+            ui.horizontal(|ui| {
+                if dev.ruida_usb {
+                    ui.label(tr("Port"));
+                    port_choice(ui, &mut dev.port, &mut app.ports);
+                } else {
+                    ui.label(tr("Ruida IP"));
+                    ui.add(egui::TextEdit::singleline(&mut dev.ip).hint_text("192.168.1.100").desired_width(130.0));
+                }
+            });
         });
         if let Some(r) = &app.net_job {
-            let p = r.progress.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0;
-            ui.add(egui::ProgressBar::new(p).text(tf!("Sending {0}%", 0 = format_args!("{:.0}", p * 100.0))));
+            use crate::ruida::State;
+            if !r.sent.load(std::sync::atomic::Ordering::SeqCst) {
+                let p = r.progress.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0;
+                ui.add(egui::ProgressBar::new(p).text(tf!("Sending {0}%", 0 = format_args!("{:.0}", p * 100.0))));
+            } else if let Some(l) = r.live.lock().ok().and_then(|l| l.clone()) {
+                let state = match l.state {
+                    State::Idle => tr("Idle"),
+                    State::Running => tr("Running"),
+                    State::Paused => tr("Paused"),
+                    State::Moving => tr("Moving"),
+                };
+                ui.label(format!("{state}   X {:.2}  Y {:.2}", l.x, l.y));
+            }
         }
         ui.horizontal(|ui| {
             for (a, label, tip) in [
@@ -966,8 +1009,16 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
                 run.push(Action::LaserStop);
             }
         });
-        ui.colored_label(Color32::from_rgb(230, 150, 60), tr("Not yet tested on a real Ruida laser: Frame first, start at low power on scrap, and stay at the laser's own Stop button. Stop here goes over the network and may not get through."));
-        ui.label(RichText::new(tr("Start sends the job over the network (UDP 50200). Save G-code makes an .rd file for a USB stick.")).size(11.0).color(col.weak));
+        ui.colored_label(Color32::from_rgb(230, 150, 60), if app.settings.device.ruida_usb {
+            tr("Not yet tested on a real Ruida laser: Frame first, start at low power on scrap, and stay at the laser's own Stop button. Stop here goes over the USB cable and may not get through.")
+        } else {
+            tr("Not yet tested on a real Ruida laser: Frame first, start at low power on scrap, and stay at the laser's own Stop button. Stop here goes over the network and may not get through.")
+        });
+        ui.label(RichText::new(if app.settings.device.ruida_usb {
+            tr("Start sends the job over the USB cable. The laser burns it by itself, also after BurnCraft is closed. Save G-code makes an .rd file for a USB stick.")
+        } else {
+            tr("Start sends the job over the network (UDP 50200). Save G-code makes an .rd file for a USB stick.")
+        }).size(11.0).color(col.weak));
         return;
     }
     if dev.controller == crate::gcode::Controller::BambuR1 {
@@ -1059,19 +1110,7 @@ fn laser(ui: &mut Ui, app: &mut App, run: &mut Vec<Action>) {
     ui.horizontal(|ui| {
         ui.label(tr("Port"));
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            egui::ComboBox::from_id_salt("port").selected_text(if dev.port.is_empty() { tr("choose…").to_string() } else { dev.port.clone() }).show_ui(ui, |ui| {
-                if app.ports.is_empty() {
-                    ui.label(tr("No serial ports found"));
-                }
-                for p in &app.ports {
-                    ui.selectable_value(&mut dev.port, p.clone(), p);
-                }
-            });
-            if icon_button(ui, Icon::Refresh, 16.0).on_hover_text(tr("Look for ports again")).clicked() {
-                app.ports = Laser::ports();
-            }
-        }
+        port_choice(ui, &mut dev.port, &mut app.ports);
         // The browser has no port names: ask it which USB serial adapter to use, then remember that one.
         #[cfg(target_arch = "wasm32")]
         {

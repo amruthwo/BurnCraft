@@ -328,7 +328,7 @@ impl Settings {
             "ui_scale": self.ui_scale,
             "units": if self.units == Units::Mm { "mm" } else { "in" },
             "keymap": self.keymap.to_json(),
-            "device": { "name": d.name, "width": d.width, "height": d.height, "origin": d.origin, "ruida_origin": d.ruida_origin, "s_max": d.s_max, "rapid_speed": d.rapid_speed, "baud": d.baud, "buffered": d.buffered, "snap_module": serde_json::to_value(d.snap_module).unwrap_or(Value::Null), "port": d.port, "dynamic_power": d.dynamic_power, "controller": d.controller.id(), "has_z": d.has_z, "ip": d.ip, "board": d.board, "galvo": serde_json::to_value(&d.galvo).unwrap_or(Value::Null), "rotary": serde_json::to_value(&d.rotary).unwrap_or(Value::Null), "macros": serde_json::to_value(&d.macros).unwrap_or(Value::Null), "r1": serde_json::to_value(&d.r1).unwrap_or(Value::Null),
+            "device": { "name": d.name, "width": d.width, "height": d.height, "origin": d.origin, "ruida_origin": d.ruida_origin, "s_max": d.s_max, "rapid_speed": d.rapid_speed, "baud": d.baud, "buffered": d.buffered, "snap_module": serde_json::to_value(d.snap_module).unwrap_or(Value::Null), "port": d.port, "dynamic_power": d.dynamic_power, "controller": d.controller.id(), "has_z": d.has_z, "ip": d.ip, "ruida_usb": d.ruida_usb, "board": d.board, "galvo": serde_json::to_value(&d.galvo).unwrap_or(Value::Null), "rotary": serde_json::to_value(&d.rotary).unwrap_or(Value::Null), "macros": serde_json::to_value(&d.macros).unwrap_or(Value::Null), "r1": serde_json::to_value(&d.r1).unwrap_or(Value::Null),
                 "inner_first": d.opt.inner_first, "reduce_travel": d.opt.reduce_travel, "best_direction": d.opt.best_direction, "best_start": d.opt.best_start },
             "mcp": { "command": self.mcp.command, "args": self.mcp.args, "tool": self.mcp.tool, "instructions": self.mcp.instructions },
             "recent": self.recent,
@@ -399,6 +399,7 @@ impl Settings {
                     dv.ruida_origin = dv.origin;
                 }
             }
+            dv.ruida_usb = d.get("ruida_usb").and_then(|v| v.as_bool()).unwrap_or(false);
             if let Some(o) = d.get("ruida_origin").and_then(|v| v.as_array()) {
                 let k = |i: usize| o.get(i).and_then(|v| v.as_u64()).unwrap_or(0).min(2) as u8;
                 dv.ruida_origin = [k(0), k(1)];

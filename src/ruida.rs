@@ -1,5 +1,5 @@
 //! Ruida DSP controllers (RDC644x, 6445, 6442...): build the binary job these controllers accept, save it as an
-//! .rd file (for a USB stick or RDWorks), or send it over the network.
+//! .rd file (for a USB stick or RDWorks), or send it over the network or the laser's USB cable.
 //!
 //! Protocol notes (Ruida's protocol is community-documented; see https://edutechwiki.unige.ch/en/Ruida). The order
 //! and content of the job set-up follow MeerK40t's Ruida driver (`meerk40t/ruida/rdjob.py`, MIT license):
@@ -16,7 +16,7 @@
 use crate::lang::{tr, tf};
 use crate::geom::{BBox, P2};
 use crate::gcode::{Axes, Device, Job};
-use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -342,6 +342,23 @@ pub enum Ask {
     Stop = 3,
 }
 
+/// What the laser says it's doing (over USB).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    Idle,
+    Running,
+    Paused,
+    Moving,
+}
+
+/// The laser's state and the head's position, in the laser's own numbers (mm).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Live {
+    pub state: State,
+    pub x: f64,
+    pub y: f64,
+}
+
 /// A conversation with the controller in the background.
 #[derive(Default)]
 pub struct Running {
@@ -351,6 +368,11 @@ pub struct Running {
     pub progress: AtomicU32,
     /// An `Ask` waiting to be passed on, or 0.
     ask: AtomicU8,
+    /// The laser has all of it and would finish without BurnCraft, which only follows it now (over USB).
+    pub sent: AtomicBool,
+    /// It was paused from here.
+    held: AtomicBool,
+    pub live: Mutex<Option<Live>>,
 }
 
 impl Running {
@@ -379,37 +401,50 @@ struct Talk {
     greet: bool,
     /// How long to wait for the answer to a packet.
     wait: Duration,
+    /// Said when it's sent.
     done: String,
+    /// Said when the laser has finished it, where that can be seen (over USB).
+    end: String,
+    kind: Kind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    /// Something to burn or trace.
+    Job,
+    Home,
+    /// Pause or Resume.
+    Ask,
 }
 
 /// Send a job; the laser starts burning it.
 pub fn send(job: &Job, dev: &Device) -> Arc<Running> {
-    start(dev, Talk { packets: packets(&job_commands(job, dev)), greet: true, wait: ANSWER, done: tf!("Job sent to the Ruida controller at {0}", 0 = dev.ip.trim()) })
+    start(dev, Talk { packets: packets(&job_commands(job, dev)), greet: true, wait: ANSWER, done: tf!("Job sent to the Ruida controller at {0}", 0 = dev.ip.trim()), end: tr("The laser has finished the job").into(), kind: Kind::Job })
 }
 
 /// Trace around the job with the laser off.
 pub fn frame(job: &Job, dev: &Device) -> Arc<Running> {
-    start(dev, Talk { packets: packets(&frame_commands(job, dev)), greet: true, wait: ANSWER, done: tr("Frame sent to the Ruida controller").into() })
+    start(dev, Talk { packets: packets(&frame_commands(job, dev)), greet: true, wait: ANSWER, done: tr("Frame sent to the Ruida controller").into(), end: tr("Frame finished").into(), kind: Kind::Job })
 }
 
 pub fn home(dev: &Device) -> Arc<Running> {
     // the controller may not answer until the head is home
-    start(dev, Talk { packets: vec![packet(&HOME)], greet: true, wait: Duration::from_secs(40), done: tr("Ruida laser homed").into() })
+    start(dev, Talk { packets: vec![packet(&HOME)], greet: true, wait: Duration::from_secs(40), done: tr("Ruida laser homed").into(), end: tr("Ruida laser homed").into(), kind: Kind::Home })
 }
 
 pub fn pause(dev: &Device) -> Arc<Running> {
-    start(dev, Talk { packets: vec![packet(&PAUSE)], greet: false, wait: ANSWER, done: tr("Ruida job paused").into() })
+    start(dev, Talk { packets: vec![packet(&PAUSE)], greet: false, wait: ANSWER, done: tr("Ruida job paused").into(), end: String::new(), kind: Kind::Ask })
 }
 
 pub fn resume(dev: &Device) -> Arc<Running> {
-    start(dev, Talk { packets: vec![packet(&RESUME)], greet: false, wait: ANSWER, done: tr("Ruida job resumed").into() })
+    start(dev, Talk { packets: vec![packet(&RESUME)], greet: false, wait: ANSWER, done: tr("Ruida job resumed").into(), end: String::new(), kind: Kind::Ask })
 }
 
 pub fn stop(dev: &Device) -> Arc<Running> {
     // no packets: only the Stop
     let r = Arc::new(Running::default());
     r.ask(Ask::Stop);
-    start_as(r, dev, Talk { packets: Vec::new(), greet: false, wait: ANSWER, done: String::new() })
+    start_as(r, dev, Talk { packets: Vec::new(), greet: false, wait: ANSWER, done: String::new(), end: String::new(), kind: Kind::Ask })
 }
 
 const ANSWER: Duration = Duration::from_secs(8);
@@ -420,21 +455,29 @@ fn start(dev: &Device, talk: Talk) -> Arc<Running> {
 
 #[cfg(target_arch = "wasm32")]
 fn start_as(run: Arc<Running>, _dev: &Device, talk: Talk) -> Arc<Running> {
-    let _ = (talk.packets, talk.greet, talk.wait, talk.done);
+    let _ = (talk.packets, talk.greet, talk.wait, talk.done, talk.end, talk.kind);
     *run.result.lock().unwrap() = Some(Err(tr("Network lasers can't be reached from the browser.").into()));
     run
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn start_as(run: Arc<Running>, dev: &Device, talk: Talk) -> Arc<Running> {
-    let ip = dev.ip.trim().to_string();
     let r = run.clone();
+    if dev.ruida_usb {
+        let port = dev.port.clone();
+        std::thread::spawn(move || usb::converse(usb::open(&port), &talk, &r));
+        return run;
+    }
+    let ip = dev.ip.trim().to_string();
     std::thread::spawn(move || {
         let sock = net::open(&ip, PORT_TO_LASER, PORT_FROM_LASER);
         net::converse(sock, &talk, &r);
     });
     run
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+const AT_THE_PANEL: &str = "If the laser is moving, stop it with the Stop button on its own panel or its emergency stop.";
 
 #[cfg(not(target_arch = "wasm32"))]
 mod net {
@@ -448,7 +491,6 @@ mod net {
     }
 
     const TICK: Duration = Duration::from_millis(50);
-    const AT_THE_PANEL: &str = "If the laser is moving, stop it with the Stop button on its own panel or its emergency stop.";
 
     pub fn open(ip: &str, port: u16, from: u16) -> Result<Wire, String> {
         let to = (ip, port).to_socket_addrs().map_err(|e| tf!("can't find {ip}: {e}", ip = ip, e = e))?.find(|a| a.is_ipv4()).ok_or_else(|| tf!("can't find {ip}", ip = ip))?;
@@ -692,7 +734,7 @@ mod net {
         }
 
         fn talk(n: u8, greet: bool) -> Talk {
-            Talk { packets: (0..n).map(|i| packet(&[0xCA, 0x02, i])).collect(), greet, wait: Duration::from_millis(400), done: "done".into() }
+            Talk { packets: (0..n).map(|i| packet(&[0xCA, 0x02, i])).collect(), greet, wait: Duration::from_millis(400), done: "done".into(), end: String::new(), kind: Kind::Job }
         }
 
         fn outcome(run: &Running) -> Result<String, String> {
@@ -779,6 +821,543 @@ mod net {
             assert!(run.ask(Ask::Resume));
             h.join().unwrap();
             assert_eq!(rx.try_iter().collect::<Vec<_>>(), vec![RESUME.to_vec(), vec![0xCA, 2, 1], vec![0xCA, 2, 2]]);
+        }
+    }
+}
+
+/// The laser's USB cable: an ordinary serial port (an FTDI adapter in the controller). The same scrambled commands
+/// as over the network, but without sums, and nothing is confirmed. Only questions are answered, so BurnCraft asks
+/// for the status to know that a job arrived, runs and has ended. (As MeerK40t's `usb_transport.py` describes it.)
+#[cfg(not(target_arch = "wasm32"))]
+mod usb {
+    use super::*;
+    use std::io::{ErrorKind, Read, Write};
+    use std::time::Instant;
+
+    // places in the controller's memory
+    const STATUS: [u8; 2] = [0x04, 0x00];
+    const POS_X: [u8; 2] = [0x04, 0x21];
+    const POS_Y: [u8; 2] = [0x04, 0x31];
+    // bits of the status. (0x2 isn't used: some say it means paused, others that a part is finished. Taking it for
+    // "busy" could keep a laser from ever getting its next job.)
+    const RUNNING: i64 = 0x1;
+    const MOVING: i64 = 0x0100_0000;
+
+    const TICK: Duration = Duration::from_millis(50);
+    /// Between two looks at the laser.
+    const LOOK: Duration = Duration::from_millis(250);
+    const REPLY: Duration = Duration::from_millis(700);
+    /// The controller takes no more data for this long: something is wrong. (Its memory fills up in long jobs, and
+    /// has room again as the laser burns.)
+    const STUCK: Duration = Duration::from_secs(60);
+
+    pub struct Wire {
+        port: Box<dyn serialport::SerialPort>,
+        name: String,
+    }
+
+    enum End {
+        Done(String),
+        /// Stop was pressed; `halfway` through sending a job.
+        Stop { halfway: bool },
+    }
+
+    pub fn open(name: &str) -> Result<Wire, String> {
+        let mut port = serialport::new(name, 115_200).flow_control(serialport::FlowControl::Hardware).timeout(TICK).open().map_err(|e| {
+            let hint = if cfg!(target_os = "linux") { tr(" On Linux your user may need to be in the dialout group.") } else { "" };
+            tf!("can't open {name}: {e}. Check that the laser is on, its USB cable is plugged in and no other laser program is running.{hint}", name = name, e = e, hint = hint)
+        })?;
+        let _ = port.write_data_terminal_ready(true);
+        Ok(Wire { port, name: name.into() })
+    }
+
+    fn asked(run: &Running) -> u8 {
+        run.ask.load(Ordering::SeqCst)
+    }
+
+    fn take(run: &Running, a: Ask) -> bool {
+        run.ask.compare_exchange(a as u8, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok()
+    }
+
+    fn passing(e: &std::io::Error) -> bool {
+        matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::Interrupted | ErrorKind::WouldBlock)
+    }
+
+    impl Wire {
+        #[cfg(test)]
+        pub fn on(port: Box<dyn serialport::SerialPort>) -> Wire {
+            Wire { port, name: "test".into() }
+        }
+
+        fn lost(&self, e: std::io::Error) -> String {
+            tf!("the USB connection was lost ({e}). {AT_THE_PANEL}", e = e, AT_THE_PANEL = AT_THE_PANEL)
+        }
+
+        /// Send whole commands. A piece is always finished once begun, or a Stop after it would be lost inside a
+        /// half-sent command; `hurry` says when to give up sooner.
+        fn send(&mut self, plain: &[u8], hurry: impl Fn() -> bool) -> Result<(), String> {
+            let data = swizzle(plain);
+            let (mut i, mut since) = (0, Instant::now());
+            while i < data.len() {
+                match self.port.write(&data[i..]) {
+                    Ok(0) => std::thread::sleep(TICK),
+                    Ok(n) => {
+                        i += n;
+                        since = Instant::now();
+                    }
+                    Err(e) if passing(&e) => {}
+                    Err(e) => return Err(self.lost(e)),
+                }
+                if since.elapsed() > if hurry() { Duration::from_secs(3) } else { STUCK } {
+                    return Err(tf!("the laser stopped taking data. {AT_THE_PANEL}", AT_THE_PANEL = AT_THE_PANEL));
+                }
+            }
+            Ok(())
+        }
+
+        fn tell(&mut self, plain: &[u8]) -> Result<(), String> {
+            self.send(plain, || true)
+        }
+
+        /// Read a number from the controller's memory. None: no answer in time.
+        fn read(&mut self, place: [u8; 2]) -> Result<Option<i64>, String> {
+            let _ = self.port.clear(serialport::ClearBuffer::Input);
+            self.tell(&[0xDA, 0x00, place[0], place[1]])?;
+            let head = [0xDA, 0x01, place[0], place[1]];
+            let until = Instant::now() + REPLY;
+            let mut got: Vec<u8> = Vec::new();
+            let mut buf = [0u8; 256];
+            while Instant::now() < until {
+                match self.port.read(&mut buf) {
+                    Ok(n) => got.extend(buf[..n].iter().map(|b| unswizzle_byte(*b))),
+                    Err(e) if passing(&e) => {}
+                    Err(e) => return Err(self.lost(e)),
+                }
+                if let Some(v) = got.windows(9).find(|w| w[..4] == head) {
+                    let n = v[4..].iter().fold(0i64, |a, b| a << 7 | (*b & 0x7f) as i64);
+                    // 35 bits, negative numbers in two's complement
+                    return Ok(Some(if n >> 34 != 0 { n - (1 << 35) } else { n }));
+                }
+            }
+            Ok(None)
+        }
+
+        /// Ask for the status, and show it with the head's position.
+        fn look(&mut self, run: &Running) -> Result<Option<i64>, String> {
+            let Some(status) = self.read(STATUS)? else { return Ok(None) };
+            if let (Some(x), Some(y)) = (self.read(POS_X)?, self.read(POS_Y)?) {
+                let state = if run.held.load(Ordering::SeqCst) {
+                    State::Paused
+                } else if status & RUNNING != 0 {
+                    State::Running
+                } else if status & MOVING != 0 {
+                    State::Moving
+                } else {
+                    State::Idle
+                };
+                if let Ok(mut l) = run.live.lock() {
+                    *l = Some(Live { state, x: x as f64 / 1000.0, y: y as f64 / 1000.0 });
+                }
+            }
+            Ok(Some(status))
+        }
+    }
+
+    /// Carry the conversation out, and any Pause, Resume or Stop asked for on the way.
+    pub fn converse(wire: Result<Wire, String>, talk: &Talk, run: &Running) {
+        let mut wire = match wire {
+            Ok(w) => w,
+            Err(e) => {
+                let e = if asked(run) == Ask::Stop as u8 { tf!("{e}. The Stop was not sent. {AT_THE_PANEL}", e = e.trim_end_matches('.'), AT_THE_PANEL = AT_THE_PANEL) } else { e };
+                if let Ok(mut g) = run.result.lock() {
+                    *g = Some(Err(e));
+                }
+                return;
+            }
+        };
+        let mut stopped = false;
+        let mut result = match transfer(&mut wire, talk, run) {
+            Ok(End::Done(m)) => Ok(m),
+            Ok(End::Stop { halfway }) => {
+                stopped = true;
+                send_stop(&mut wire, halfway)
+            }
+            Err(e) => Err(e),
+        };
+        // a request that came in at the very end is still carried out
+        loop {
+            let Ok(mut g) = run.result.lock() else { return };
+            let a = run.ask.swap(0, Ordering::SeqCst);
+            if a == 0 || stopped {
+                // free the port for the next conversation first, unless closing it could wait on a stuck laser
+                if result.is_ok() {
+                    drop(wire);
+                    *g = Some(result);
+                } else {
+                    *g = Some(result);
+                    drop(g);
+                    drop(wire);
+                }
+                return;
+            }
+            drop(g);
+            if a == Ask::Stop as u8 {
+                stopped = true;
+                result = send_stop(&mut wire, false);
+            } else if result.is_ok() {
+                result = pass_on(&mut wire, a);
+            }
+        }
+    }
+
+    fn transfer(wire: &mut Wire, talk: &Talk, run: &Running) -> Result<End, String> {
+        let stop = |halfway| Ok(End::Stop { halfway });
+        if asked(run) == Ask::Stop as u8 {
+            return stop(false);
+        }
+        if talk.kind == Kind::Ask {
+            for p in &talk.packets {
+                wire.tell(&plain(p))?;
+            }
+            return match wire.read(STATUS)? {
+                Some(_) => Ok(End::Done(talk.done.clone())),
+                None => Err(tf!("the laser didn't answer. {AT_THE_PANEL}", AT_THE_PANEL = AT_THE_PANEL)),
+            };
+        }
+        // is there a Ruida, and is it free?
+        let mut status = None;
+        for _ in 0..4 {
+            status = wire.look(run)?;
+            if asked(run) == Ask::Stop as u8 {
+                return stop(false);
+            }
+            if status.is_some() {
+                break;
+            }
+        }
+        match status {
+            None => return Err(tf!("no answer from a Ruida controller on {0}. Nothing was sent. Check that this is the right port and that the laser is on.", 0 = wire.name)),
+            Some(s) if s & RUNNING != 0 => return Err(tr("the laser is still running a job, so nothing was sent.").into()),
+            _ => {}
+        }
+        let n = talk.packets.len();
+        for (i, p) in talk.packets.iter().enumerate() {
+            wire.send(&plain(p), || asked(run) == Ask::Stop as u8)?;
+            run.progress.store(((i + 1) * 1000 / n) as u32, Ordering::Relaxed);
+            let more = i + 1 < n;
+            if asked(run) == Ask::Stop as u8 {
+                return stop(more);
+            }
+            // no questions in the middle of a job: these are sent without checking
+            if take(run, Ask::Resume) {
+                wire.tell(&RESUME)?;
+            }
+            if more && take(run, Ask::Pause) {
+                wire.tell(&PAUSE)?;
+                loop {
+                    if asked(run) == Ask::Stop as u8 {
+                        return stop(true);
+                    }
+                    if take(run, Ask::Resume) {
+                        wire.tell(&RESUME)?;
+                        break;
+                    }
+                    std::thread::sleep(TICK);
+                }
+            }
+        }
+        // all of it is in the laser, which finishes it by itself from here
+        run.sent.store(true, Ordering::SeqCst);
+        watch(wire, talk, run)
+    }
+
+    /// Follow what was sent until the laser has finished it.
+    fn watch(wire: &mut Wire, talk: &Talk, run: &Running) -> Result<End, String> {
+        let from = Instant::now();
+        let busy = if talk.kind == Kind::Home { MOVING } else { RUNNING };
+        // a controller that is homing doesn't answer
+        let patience = Duration::from_secs(if talk.kind == Kind::Home { 90 } else { 15 });
+        let (mut began, mut idle, mut heard) = (false, 0, Instant::now());
+        loop {
+            let next = Instant::now() + LOOK;
+            if asked(run) == Ask::Stop as u8 {
+                return Ok(End::Stop { halfway: false });
+            }
+            for (a, c) in [(Ask::Pause, PAUSE), (Ask::Resume, RESUME)] {
+                if take(run, a) {
+                    wire.tell(&c)?;
+                    run.held.store(a == Ask::Pause, Ordering::SeqCst);
+                }
+            }
+            match wire.look(run)? {
+                Some(s) => {
+                    heard = Instant::now();
+                    began |= s & busy != 0;
+                    // paused here: it isn't finished, whatever it says
+                    idle = if s & busy == 0 && !run.held.load(Ordering::SeqCst) { idle + 1 } else { 0 };
+                }
+                None if heard.elapsed() > patience => return Err(tf!("the laser stopped answering, so BurnCraft can't tell whether it has finished. {AT_THE_PANEL}", AT_THE_PANEL = AT_THE_PANEL)),
+                None => idle = 0,
+            }
+            if idle >= 2 {
+                if began || (talk.kind == Kind::Home && from.elapsed() > Duration::from_millis(2500)) {
+                    return Ok(End::Done(talk.end.clone()));
+                }
+                if from.elapsed() > Duration::from_secs(12) {
+                    // very short, or waiting at its panel
+                    return Ok(End::Done(tr("Sent to the laser, but BurnCraft didn't see it start. Look at the laser's own panel.").into()));
+                }
+            }
+            std::thread::sleep(next.saturating_duration_since(Instant::now()));
+        }
+    }
+
+    fn pass_on(wire: &mut Wire, a: u8) -> Result<String, String> {
+        let (cmd, what) = if a == Ask::Pause as u8 { (PAUSE, "Pause") } else { (RESUME, "Resume") };
+        wire.tell(&cmd)?;
+        match wire.read(STATUS)? {
+            Some(_) => Ok(tf!("Ruida: {what} sent", what = what)),
+            None => Err(tf!("the laser didn't answer to {what}. {AT_THE_PANEL}", what = what, AT_THE_PANEL = AT_THE_PANEL)),
+        }
+    }
+
+    /// Stop the laser, and make sure that it has.
+    fn send_stop(wire: &mut Wire, halfway: bool) -> Result<String, String> {
+        wire.tell(&STOP)?;
+        if halfway {
+            // end the half-sent job, so that what follows isn't taken for a part of it, and stop that too
+            wire.tell(&[0xD7])?;
+            wire.tell(&STOP)?;
+        }
+        let mut still = 0;
+        // stopping twice does no harm, so ask until it's certain
+        for _ in 0..12 {
+            match wire.read(STATUS)? {
+                Some(s) if s & RUNNING == 0 => {
+                    still += 1;
+                    if still == 2 {
+                        return Ok(tr("Ruida laser stopped").into());
+                    }
+                }
+                _ => {
+                    still = 0;
+                    wire.tell(&STOP)?;
+                }
+            }
+            std::thread::sleep(TICK * 2);
+        }
+        Err(tf!("the laser didn't confirm the Stop. {AT_THE_PANEL}", AT_THE_PANEL = AT_THE_PANEL))
+    }
+
+    /// The commands in a network packet: without its sum, unscrambled.
+    fn plain(packet: &[u8]) -> Vec<u8> {
+        packet[2..].iter().map(|b| unswizzle_byte(*b)).collect()
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    mod tests {
+        use super::*;
+        use std::sync::atomic::AtomicBool;
+
+        /// What a pretend controller got and how it is.
+        #[derive(Default)]
+        struct Laser {
+            got: Vec<Vec<u8>>,
+            running: Option<Instant>,
+            paused: bool,
+            /// It reads nothing more (its memory is full).
+            full: bool,
+        }
+
+        /// A pretend controller at the other end of a virtual serial port. A job runs for `burn` once its end has
+        /// arrived. `mute`: it never answers.
+        fn fake(burn: Duration, mute: bool) -> (Wire, Arc<Mutex<Laser>>, Arc<AtomicBool>) {
+            let (mut far, near) = serialport::TTYPort::pair().unwrap();
+            use serialport::SerialPort;
+            far.set_timeout(Duration::from_millis(10)).unwrap();
+            let mut near: Box<dyn SerialPort> = Box::new(near);
+            near.set_timeout(TICK).unwrap();
+            let laser = Arc::new(Mutex::new(Laser::default()));
+            let end = Arc::new(AtomicBool::new(false));
+            let (l, e) = (laser.clone(), end.clone());
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 64];
+                let mut cmd: Vec<u8> = Vec::new();
+                while !e.load(Ordering::Relaxed) {
+                    if l.lock().unwrap().full {
+                        std::thread::sleep(Duration::from_millis(5));
+                        continue;
+                    }
+                    let Ok(n) = far.read(&mut buf) else { continue };
+                    for b in buf[..n].iter().map(|b| unswizzle_byte(*b)) {
+                        cmd.push(b);
+                        let whole = match cmd[0] {
+                            0xDA | 0xD8 if cmd.len() < 2 => false,
+                            0xDA => cmd.len() == 4,
+                            0xD8 => true,
+                            0xD7 => true,
+                            0x88 | 0xA8 => cmd.len() == 11,
+                            _ => cmd.len() == 3,
+                        };
+                        if !whole {
+                            continue;
+                        }
+                        let c = std::mem::take(&mut cmd);
+                        let mut l = l.lock().unwrap();
+                        if l.running.is_some_and(|t| t.elapsed() > burn) && !l.paused {
+                            l.running = None;
+                        }
+                        match c.as_slice() {
+                            [0xD7] => l.running = Some(Instant::now()),
+                            [0xD8, 1] => (l.running, l.paused) = (None, false),
+                            [0xD8, 2] => l.paused = true,
+                            [0xD8, 3] => l.paused = false,
+                            [0xDA, 0, hi, lo] if !mute => {
+                                let v: i64 = match [*hi, *lo] {
+                                    // (0x2 stays on after a job, as some controllers may)
+                                    STATUS => l.running.is_some() as i64 | if l.paused || !l.got.is_empty() { 2 } else { 0 },
+                                    POS_X => 12_500,
+                                    _ => -3_000,
+                                };
+                                let mut r = vec![0xDA, 1, *hi, *lo];
+                                r.extend([28, 21, 14, 7, 0].map(|k| ((v >> k) & 0x7f) as u8));
+                                far.write_all(&swizzle(&r)).unwrap();
+                            }
+                            _ => {}
+                        }
+                        if c[0] != 0xDA {
+                            l.got.push(c);
+                        }
+                    }
+                }
+            });
+            (Wire::on(near), laser, end)
+        }
+
+        fn job(n: i64) -> Talk {
+            let mut c = Commands::default();
+            for i in 0..n {
+                c.longs(&[0xA8], &[i, i]);
+            }
+            c.raw(&[0xD7]);
+            Talk { packets: packets(&c), greet: true, wait: ANSWER, done: "sent".into(), end: "finished".into(), kind: Kind::Job }
+        }
+
+        fn outcome(run: &Running) -> Result<String, String> {
+            run.result.lock().unwrap().clone().unwrap()
+        }
+
+        fn wait(what: &str, f: impl Fn() -> bool) {
+            let from = Instant::now();
+            while !f() {
+                assert!(from.elapsed() < Duration::from_secs(10), "{what}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+
+        #[test]
+        fn a_job_arrives_whole_and_is_followed_to_its_end() {
+            let (w, l, end) = fake(Duration::from_millis(900), false);
+            let run = Arc::new(Running::default());
+            let r = run.clone();
+            let h = std::thread::spawn(move || converse(Ok(w), &job(400), &r));
+            wait("it runs", || run.live.lock().unwrap().as_ref().is_some_and(|l| l.state == State::Running));
+            assert!(run.sent.load(Ordering::SeqCst) && !run.over(), "the laser has all of it, and is still burning");
+            let live = run.live.lock().unwrap().clone().unwrap();
+            assert_eq!((live.x, live.y), (12.5, -3.0));
+            h.join().unwrap();
+            assert_eq!(outcome(&run), Ok("finished".into()));
+            let got = &l.lock().unwrap().got;
+            assert_eq!(got.len(), 401);
+            let mut want = Commands::default();
+            want.longs(&[0xA8], &[399, 399]);
+            assert_eq!((&got[399], got[400].as_slice()), (&want.0[0], &[0xD7u8][..]));
+            end.store(true, Ordering::Relaxed);
+        }
+
+        #[test]
+        fn nothing_is_sent_to_a_port_that_does_not_answer_or_a_busy_laser() {
+            let (w, l, end) = fake(Duration::ZERO, true);
+            let run = Running::default();
+            converse(Ok(w), &job(5), &run);
+            assert!(outcome(&run).unwrap_err().contains("Nothing was sent"));
+            assert!(l.lock().unwrap().got.is_empty());
+            end.store(true, Ordering::Relaxed);
+
+            let (w, l, end) = fake(Duration::from_secs(60), false);
+            l.lock().unwrap().running = Some(Instant::now());
+            let run = Running::default();
+            converse(Ok(w), &job(5), &run);
+            assert!(outcome(&run).unwrap_err().contains("still running"));
+            assert!(l.lock().unwrap().got.is_empty());
+            end.store(true, Ordering::Relaxed);
+        }
+
+        #[test]
+        fn stop_works_while_burning_and_halfway_through_sending() {
+            // while it burns
+            let (w, l, end) = fake(Duration::from_secs(60), false);
+            let run = Arc::new(Running::default());
+            let r = run.clone();
+            let h = std::thread::spawn(move || converse(Ok(w), &job(5), &r));
+            wait("it runs", || l.lock().unwrap().running.is_some());
+            assert!(run.ask(Ask::Stop));
+            h.join().unwrap();
+            assert_eq!(outcome(&run), Ok(tr("Ruida laser stopped").into()));
+            assert!(l.lock().unwrap().running.is_none());
+            end.store(true, Ordering::Relaxed);
+
+            // halfway: the rest isn't sent, the half job is ended and stopped, and no command is torn
+            let (w, l, end) = fake(Duration::from_secs(60), false);
+            let run = Arc::new(Running::default());
+            run.ask(Ask::Pause);
+            let r = run.clone();
+            let h = std::thread::spawn(move || converse(Ok(w), &job(2000), &r));
+            wait("it pauses", || l.lock().unwrap().got.iter().any(|c| *c == PAUSE));
+            assert!(!run.sent.load(Ordering::SeqCst));
+            assert!(run.ask(Ask::Stop));
+            h.join().unwrap();
+            assert_eq!(outcome(&run), Ok(tr("Ruida laser stopped").into()));
+            let l = l.lock().unwrap();
+            let n = l.got.iter().filter(|c| c[0] == 0xA8).count();
+            assert!(n > 0 && n < 2000);
+            assert_eq!(l.got[n..], [PAUSE.to_vec(), STOP.to_vec(), vec![0xD7], STOP.to_vec()]);
+            assert!(l.running.is_none());
+            end.store(true, Ordering::Relaxed);
+        }
+
+        #[test]
+        fn pause_and_resume_while_burning() {
+            let (w, l, end) = fake(Duration::from_millis(500), false);
+            let run = Arc::new(Running::default());
+            let r = run.clone();
+            let h = std::thread::spawn(move || converse(Ok(w), &job(5), &r));
+            wait("it runs", || l.lock().unwrap().running.is_some());
+            run.ask(Ask::Pause);
+            wait("paused", || run.live.lock().unwrap().as_ref().is_some_and(|l| l.state == State::Paused));
+            assert!(!run.over());
+            run.ask(Ask::Resume);
+            h.join().unwrap();
+            assert_eq!(outcome(&run), Ok("finished".into()));
+            end.store(true, Ordering::Relaxed);
+        }
+
+        /// The controller stops reading: Stop doesn't wait forever, and says that it didn't get through.
+        #[test]
+        fn a_stop_that_cannot_be_sent_is_reported() {
+            let (w, l, end) = fake(Duration::from_secs(60), false);
+            let run = Arc::new(Running::default());
+            let r = run.clone();
+            let h = std::thread::spawn(move || converse(Ok(w), &job(20_000), &r));
+            wait("it's being sent", || l.lock().unwrap().got.len() > 20);
+            l.lock().unwrap().full = true;
+            std::thread::sleep(Duration::from_millis(300));
+            let from = Instant::now();
+            assert!(run.ask(Ask::Stop));
+            h.join().unwrap();
+            assert!(from.elapsed() < Duration::from_secs(12));
+            assert!(outcome(&run).unwrap_err().contains("own panel"));
+            end.store(true, Ordering::Relaxed);
         }
     }
 }

@@ -331,6 +331,8 @@ pub struct Device {
     pub controller: Controller,
     /// Network address of a Ruida (or other network) controller.
     pub ip: String,
+    /// Reach a Ruida by its USB cable (`port`) instead of the network (`ip`).
+    pub ruida_usb: bool,
     pub opt: CutOptimize,
     pub name: String,
     pub width: f64,
@@ -361,7 +363,7 @@ pub struct Device {
 
 impl Default for Device {
     fn default() -> Self {
-        Device { snap_module: SnapModule::Plain, has_z: false, macros: Vec::new(), controller: Controller::Grbl, ip: String::new(), opt: CutOptimize::default(), name: "GRBL laser".into(), width: LBDEV_DEFAULT_WIDTH, height: LBDEV_DEFAULT_HEIGHT, origin: [0, 0], ruida_origin: RUIDA_ORIGIN, s_max: 1000.0, rapid_speed: 100.0, baud: 115200, buffered: true, port: String::new(), dynamic_power: true, board: "M2".into(), galvo: Default::default(), r1: Default::default(), rotary: Default::default() }
+        Device { snap_module: SnapModule::Plain, has_z: false, macros: Vec::new(), controller: Controller::Grbl, ip: String::new(), ruida_usb: false, opt: CutOptimize::default(), name: "GRBL laser".into(), width: LBDEV_DEFAULT_WIDTH, height: LBDEV_DEFAULT_HEIGHT, origin: [0, 0], ruida_origin: RUIDA_ORIGIN, s_max: 1000.0, rapid_speed: 100.0, baud: 115200, buffered: true, port: String::new(), dynamic_power: true, board: "M2".into(), galvo: Default::default(), r1: Default::default(), rotary: Default::default() }
     }
 }
 
@@ -1218,6 +1220,10 @@ pub fn check_moves_from(lines: &[String], w: f64, h: f64, check_y: bool, pos: Op
 pub const RUIDA_ORIGIN: [u8; 2] = [0, 2];
 
 impl Device {
+    /// Where a Ruida is reached: its USB port or its address. Empty: not chosen yet.
+    pub fn ruida_place(&self) -> &str {
+        if self.ruida_usb { &self.port } else { self.ip.trim() }
+    }
     /// Where this laser's (0, 0) is. A Ruida's is always a corner.
     pub fn zero_at(&self) -> [u8; 2] {
         if self.controller != Controller::Ruida {

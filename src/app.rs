@@ -810,8 +810,8 @@ impl App {
             Action::LaserStart | Action::LaserFrame | Action::LaserHome | Action::LaserPause if self.settings.device.controller == gcode::Controller::BambuR1 => false,
             Action::LaserConnect if self.settings.device.controller == gcode::Controller::BambuR1 => self.laser.connected,
             Action::StartHere => self.preview_on && self.laser.connected && !self.job_running() && self.preview_t < 0.999 && self.settings.device.controller.support() == gcode::Support::Full,
-            // a Ruida is reached over the network for each command, so there's nothing to connect first
-            Action::LaserHome | Action::LaserPause | Action::LaserStop if self.settings.device.controller == gcode::Controller::Ruida => !cfg!(target_arch = "wasm32") && !self.settings.device.ip.trim().is_empty(),
+            // a Ruida is reached anew for each command, so there's nothing to connect first
+            Action::LaserHome | Action::LaserPause | Action::LaserStop if self.settings.device.controller == gcode::Controller::Ruida => !cfg!(target_arch = "wasm32") && !self.settings.device.ruida_place().is_empty(),
             Action::LaserHome | Action::LaserPause | Action::LaserStop => self.laser.connected,
             Action::LaserStart | Action::LaserFrame => !self.doc.shapes.is_empty(),
             Action::Preview | Action::ExportGcode | Action::PreviewPlay => !self.doc.shapes.is_empty(),
@@ -1089,7 +1089,7 @@ impl App {
                 let d = devs[0].clone();
                 let keep_port = std::mem::take(&mut self.settings.device.port);
                 let keep_macros = std::mem::take(&mut self.settings.device.macros);
-                self.settings.device = crate::gcode::Device { port: keep_port, macros: keep_macros, has_z: self.settings.device.has_z, ruida_origin: self.settings.device.ruida_origin, origin: if d.controller == gcode::Controller::BambuR1 { [0, 0] } else { self.settings.device.origin }, ..d };
+                self.settings.device = crate::gcode::Device { port: keep_port, macros: keep_macros, has_z: self.settings.device.has_z, ruida_origin: self.settings.device.ruida_origin, ruida_usb: self.settings.device.ruida_usb && d.ip.is_empty(), origin: if d.controller == gcode::Controller::BambuR1 { [0, 0] } else { self.settings.device.origin }, ..d };
                 self.save_settings(now);
                 self.touch();
                 let more = if devs.len() > 1 { tf!(" ({0} more in the file)", 0 = devs.len() - 1) } else { String::new() };
@@ -1371,14 +1371,15 @@ impl App {
         true
     }
 
-    /// Start, Frame, Home, Pause and Stop on a Ruida controller, over the network.
+    /// Start, Frame, Home, Pause and Stop on a Ruida controller, over the network or its USB cable.
     fn ruida_action(&mut self, a: Action, now: f64) {
         use crate::ruida::{self, Ask};
-        let has_ip = !self.settings.device.ip.trim().is_empty();
+        let ready = !self.settings.device.ruida_place().is_empty();
+        let usb = self.settings.device.ruida_usb;
         match a {
             Action::LaserStop | Action::LaserPause => {
-                if !has_ip {
-                    self.error(tr("Enter the Ruida controller's IP address first (Laser panel)."), now);
+                if !ready {
+                    self.error(if usb { tr("Choose the Ruida's USB port first (Laser panel).") } else { tr("Enter the Ruida controller's IP address first (Laser panel).") }, now);
                     return;
                 }
                 self.ruida_ask(if a == Action::LaserStop { Ask::Stop } else { Ask::Pause });
@@ -1391,10 +1392,10 @@ impl App {
             return;
         }
         if a == Action::LaserHome {
-            if has_ip {
+            if ready {
                 self.net_job = Some(ruida::home(&self.settings.device));
             } else {
-                self.error(tr("Enter the Ruida controller's IP address first (Laser panel)."), now);
+                self.error(if usb { tr("Choose the Ruida's USB port first (Laser panel).") } else { tr("Enter the Ruida controller's IP address first (Laser panel).") }, now);
             }
             return;
         }
@@ -1404,10 +1405,10 @@ impl App {
             self.error(tr("Nothing to burn: no layer with Burn switched on has shapes inside the bed."), now);
             return;
         }
-        if !has_ip {
+        if !ready {
             self.job = Some(job);
             self.preview_on = true;
-            self.error(tr("Enter the Ruida controller's IP address in Settings → Laser, or use Save G-code to make an .rd file."), now);
+            self.error(if usb { tr("Choose the Ruida's USB port in the Laser panel, or use Save G-code to make an .rd file.") } else { tr("Enter the Ruida controller's IP address in Settings → Laser, or use Save G-code to make an .rd file.") }, now);
             return;
         }
         if job.skipped_outside > 0 {
@@ -1419,12 +1420,12 @@ impl App {
             return;
         }
         self.net_job = Some(ruida::send(&job, &self.settings.device));
-        self.toast(tf!("Sending the job to {0} …", 0 = self.settings.device.ip), now);
+        self.toast(tf!("Sending the job to {0} …", 0 = self.settings.device.ruida_place()), now);
         self.job = Some(job);
         self.advance_variable_text(now);
     }
 
-    /// Pause, resume or stop a Ruida: through the transfer under way (it has the network port), or on its own.
+    /// Pause, resume or stop a Ruida: through the transfer under way (it has the port), or on its own.
     pub fn ruida_ask(&mut self, a: crate::ruida::Ask) {
         use crate::ruida::{self, Ask};
         if self.net_job.as_ref().is_some_and(|r| r.ask(a)) {
@@ -1542,7 +1543,7 @@ impl App {
             return true;
         }
         let (sent, total) = self.laser.progress;
-        self.net_job.as_ref().is_some_and(|r| !r.over()) || (self.laser.connected && (self.job_started.is_some() || sent < total))
+        self.net_job.as_ref().is_some_and(|r| !r.over() && !r.sent.load(std::sync::atomic::Ordering::SeqCst)) || (self.laser.connected && (self.job_started.is_some() || sent < total))
     }
 
     /// Put the AI key in the system's password store (empty: forget it). In the browser it stays with the
@@ -2020,7 +2021,7 @@ impl App {
         let d = &self.settings.device;
         let reaches_a_laser = match a {
             Action::ExportGcode => true,
-            Action::LaserStart | Action::LaserFrame | Action::StartHere => if d.controller == gcode::Controller::Ruida { !d.ip.trim().is_empty() } else { self.laser.connected },
+            Action::LaserStart | Action::LaserFrame | Action::StartHere => if d.controller == gcode::Controller::Ruida { !d.ruida_place().is_empty() } else { self.laser.connected },
             _ => false,
         };
         reaches_a_laser && d.controller.untested() && !self.settings.untested_ok.iter().any(|c| c == d.controller.id())
@@ -3408,6 +3409,12 @@ mod ruida_tests {
         for a in [Action::LaserStop, Action::LaserPause, Action::LaserHome] {
             assert!(!app(" ").enabled(a));
             assert!(app("192.0.2.1").enabled(a));
+            // over USB the port counts, not an address left from before
+            let mut usb = app("192.0.2.1");
+            usb.settings.device.ruida_usb = true;
+            assert!(!usb.enabled(a));
+            usb.settings.device.port = "COM3".into();
+            assert!(usb.enabled(a));
         }
     }
 

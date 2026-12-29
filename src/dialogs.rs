@@ -649,7 +649,7 @@ fn settings(ctx: &Context, app: &mut App) {
             }
             if d.controller == crate::gcode::Controller::Ruida {
                 ui.label(tr("IP address"));
-                save |= ui.add(egui::TextEdit::singleline(&mut d.ip).hint_text("e.g. 192.168.1.100")).on_hover_text(tr("The address shown on the controller's panel (Ruida listens on UDP port 50200)")).changed();
+                save |= ui.add(egui::TextEdit::singleline(&mut d.ip).hint_text("e.g. 192.168.1.100")).on_hover_text(tr("The address shown on the controller's panel (Ruida listens on UDP port 50200). For the USB cable, choose the port in the Laser panel.")).changed();
                 ui.end_row();
             }
             if d.controller == crate::gcode::Controller::EzCad2 {

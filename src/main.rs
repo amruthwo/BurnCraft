@@ -252,6 +252,13 @@ impl Root {
                         app.nest_result = Some((r, app.rev));
                     }
                 }
+                // a Ruida on its USB cable, with its home corner in Settings
+                "ruida" => {
+                    app.settings.device.controller = gcode::Controller::Ruida;
+                    app.settings.device.ruida_usb = true;
+                    app.settings.device.port = "/dev/ttyUSB0".into();
+                    app.side_tab = app::SideTab::Laser;
+                }
                 "r1" => {
                     // the laser panel as it looks before Bambu's profile is imported
                     app.settings.device.controller = gcode::Controller::BambuR1;

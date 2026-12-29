@@ -75,7 +75,7 @@ with **Preview** and **Frame** at low power before burning it for real.
   K40 lasers with the M2 Nano board over USB (home, frame, start, stop, `.egv` files; not yet tested on every
   board). Galvo lasers with an EZCad2 / JCZ (LMC) board over USB: fiber, UV and CO2 sources, lens correction
   files, red-pointer framing (not yet tested on a real machine). Ruida DSP controllers: save `.rd` files or send,
-  frame, pause and stop jobs over the network (not yet tested on a real machine). Marlin and Snapmaker 2.0 over
+  frame, pause and stop jobs over the network or USB (not yet tested on a real machine). Marlin and Snapmaker 2.0 over
   USB (also not yet tested on real machines). Bambu Lab R1: experimental G-code files for Bambu Suite, using the
   profile Bambu publishes (not yet tested on a real machine). Z buttons and your own G-code macro buttons.
   Shapes outside the bed are left out.
