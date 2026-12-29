@@ -68,7 +68,8 @@ with **Preview** and **Frame** at low power before burning it for real.
   magic wand and (magnetic) lasso selections that become outlines.
 * Optional AI outlines with the tool of your choice: Claude, any OpenAI-compatible service (OpenAI, Ollama,
   LM Studio…), or any MCP server. Images are only sent to the service you pick, and only when you use the
-  feature. BurnCraft is also an MCP server: `burncraft --mcp`.
+  feature. Your API key is kept in the system's password store (Windows Credential Manager, macOS Keychain, or
+  GNOME Keyring, KWallet or KeePassXC). BurnCraft is also an MCP server: `burncraft --mcp`.
 * Lasers: GRBL and other G-code controllers over USB/serial: connect, jog, home, frame, start/pause/stop,
   console, estimated/elapsed/remaining time. Animated job preview with play and speed controls; G-code export.
   K40 lasers with the M2 Nano board over USB (home, frame, start, stop, `.egv` files; not yet tested on every
@@ -76,7 +77,12 @@ with **Preview** and **Frame** at low power before burning it for real.
   files, red-pointer framing (not yet tested on a real machine). Ruida DSP controllers: save `.rd` files or send,
   frame, pause and stop jobs over the network (not yet tested on a real machine). Marlin and Snapmaker 2.0 over
   USB (also not yet tested on real machines). Bambu Lab R1: experimental G-code files for Bambu Suite, using the
-  profile Bambu publishes (not yet tested on a real machine). Z buttons and your own G-code macro buttons. Shapes outside the bed are left out.
+  profile Bambu publishes (not yet tested on a real machine). Z buttons and your own G-code macro buttons.
+  Shapes outside the bed are left out.
+* When something goes wrong (G-code lasers): a job stops when the laser reports an error, an alarm or a restart,
+  with a plain explanation, and can be continued from where it stopped (Start from Here). BurnCraft asks before
+  closing during a job and keeps the computer awake. New in 0.2.0 and not yet tested on real lasers.
+* Layer modes: line, fill, fill + line, offset fill (rings that follow the shape) and image.
 * **Testers wanted:** if you have a Ruida, Marlin, Snapmaker 2.0 or Bambu Lab R1 laser, please
   [tell us how it went](https://github.com/amruthwo/BurnCraft/issues/new?template=hardware_test.yml), good or bad.
   Issues and pull requests are welcome.
@@ -91,7 +97,7 @@ with **Preview** and **Frame** at low power before burning it for real.
 * Job set-up: Start from (absolute, a user origin or the head's current position, with a 9-point job
   anchor), kerf offset, overscan on fills and images, and tabs on cuts (per layer, or clicked on by hand).
 * Variable text from `.csv` / `.txt` rows, serial numbers and the date, moving to the next row after each job.
-* Camera overlay: a USB camera (Linux), a network camera's snapshot address or a photo, lined up with four points.
+* Camera overlay: a USB camera (Linux, Windows and macOS; new on the last two), a network camera's snapshot address or a photo, lined up with four points.
   The network camera address you type is the only place BurnCraft fetches pictures from.
 * Imports EZCad2 projects (`.ezd`): shapes, text, pictures, hatches, and pens as layers.
 * Rotary attachments (roller or chuck, as the Y axis or an A axis; new, not yet tested on real rotaries).
@@ -100,7 +106,7 @@ with **Preview** and **Frame** at low power before burning it for real.
   this can be switched off, and nothing about you is sent.
 * Autosave: copies of unsaved projects in the app's own data folder, offered back after a crash (Recover /
   Discard). Your own files are only written when you save.
-* Built-in help and a replayable Welcome Tour.
+* Built-in help (translated along with the rest) and a replayable Welcome Tour.
 
 ### Languages
 
